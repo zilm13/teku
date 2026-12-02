@@ -225,7 +225,8 @@ In the spec's files but unused by EIP-8453 (the config reader ignores them): `PQ
 - **Exits.** Voluntary exits are execution layer requests.
 - **Operations.** `process_operations` allows proposer slashings, attester slashings and at most `MAX_ATTESTATIONS_PQ` attestations, then checks the block's proof (`process_stark`). No deposits, exits, BLS changes or payload attestations.
 - **PTC.** Payload attestation messages are still gossiped and feed fork choice, signed at offset 2. Proposer preferences are signed at offset 3, at most once per slot.
-- **leanXMSS in practice.** Seed 32 bytes, public key 32 bytes. lean-pq's verify does not check the leaf, so Teku compares the signature's 4-byte prefix itself. Signing needs the leaf's bottom tree built, which takes seconds; a key caches a few. A leanVM proof is of a set of (public key, message) claims.
+- **leanXMSS in practice.** Seed 32 bytes, public key 32 bytes. lean-pq's verify does not check the leaf, so Teku compares the signature's 4-byte prefix itself. Signing needs the leaf's bottom tree built; a key caches a few. A leanVM proof is of a set of (public key, message) claims.
+- **Measured with lean-pq 0.19.0 on an Apple M4 Max, 2026-12-02.** Loading a key from its seed 1.2 s, building a bottom tree 1.1 s, signing 10 to 80 ms, verifying a signature 45 µs. leanVM: start 1.4 s, proving 1 to 4 signatures 30 to 40 ms, merging 2 proofs 0.2 s, merging 17 proofs 1.4 s, verifying 5 ms, proof size 166 to 185 kB against `MAX_STARK_PROOF_SIZE` of 2^20. Proving is deterministic: Teku's proof of the spec's known-answer signature is byte-identical to the one `stark.py` makes, and each side verifies the other's.
 
 ### 4.3 EIP-8453 constants, presets, configs
 
@@ -808,8 +809,8 @@ Fork-independent. Almost all of it is a port.
 **A4 · Prove, merge and verify with leanVM** (~450)
 - Spec: `utils/stark.py`, the leanVM branch.
 - Port: `XmssAggregator`, `LeanVmAggregator`, `LeanVmAggregatorTest` (#11732).
-- Change: claims are (public key, message), sorted and without repeats; `merge` folds 16 children at a time; no claims means an empty proof; `LeanPq.protocolVersion()` exposed.
-- Tests: prove and verify four signatures; merge two proofs; merge 17 children; a proof against other claims fails; the empty case.
+- Change: it follows `stark.py` line by line. Claims are (public key, message) and a proof is of their set; `prove` takes one signature per claim; `merge` verifies every child, even a single one, and folds 16 at a time; nothing to prove means an empty proof; any library error while verifying means "does not verify" (the port threw unless the error text named the proof). Claims and signatures are typed (`XmssPublicKey`, `XmssSignature`). `protocolVersion()` is exposed and pinned by a test.
+- Tests: prove and verify four signatures; merge two proofs; merge 17 children; a proof against fewer, more or other claims fails; the empty cases; the protocol version.
 
 **A5 · Add the proof backend to the spec module** (~850)
 - Spec: `stark_prove_aggregates`, the EIP-8453 `stark_merge_proofs(proofs, statements)`, `stark_verify_aggregates`; `XMSSAggregateStatement`.
