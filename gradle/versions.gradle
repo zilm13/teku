@@ -50,6 +50,8 @@ dependencyManagement {
 		dependency 'tech.pegasys:jblst:0.3.18'
 		dependency 'io.consensys.protocols:jc-kzg-4844:2.1.8'
 		dependency 'io.github.crate-crypto:java-eth-kzg:0.10.0'
+		// The spec's py-lean-pq release. Proofs only verify between equal LeanPq.protocolVersion()
+		dependency 'io.github.crate-crypto:lean-pq:0.19.0'
 
 		dependency 'org.hdrhistogram:HdrHistogram:2.2.2'
 

@@ -1,0 +1,4 @@
+dependencies {
+	implementation 'io.consensys.tuweni:tuweni-bytes'
+	implementation 'io.github.crate-crypto:lean-pq'
+}
