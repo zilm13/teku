@@ -672,7 +672,8 @@ A validator keeps its BLS identity inside the client (key files, logging) and ga
 
 ### 5.11 Crypto and keys
 
-- Unit and fixture tests run with XMSS verification disabled and stub proofs, as the spec's own tests do. A small real-crypto set signs with leanXMSS and proves with leanVM.
+- **No process-wide crypto switch** (raised in review, 2026-12-02). The crypto module always verifies. Whoever checks a signature is given an `XmssSignatureVerifier` (`LEAN_XMSS` or `NOOP`, commit A2), the way `BLSSignatureVerifier` is passed today. The Pqdc spec logic is given its verifier and its proof backend when the `Spec` is built: `SpecFactory` always passes the real ones, a test names what it wants (F1, A5). The port instead flips two static switches, `XmssConstants.verificationDisabled` and `StarkBackend`; neither is carried over.
+- Unit and fixture tests build their spec with the no-op verifier and stub proofs, as the spec's own tests run with XMSS inactive. A small real-crypto set signs with leanXMSS and proves with leanVM.
 - On a Pqdc network the node starts leanVM by default and logs `LeanPq.protocolVersion()`. Nodes interoperate only when it matches.
 - **Devnet keys:** derived from each validator's interop BLS key the way the ethpandaops generator derives them (XMSS seed `sha256("leanxmss-seed" ‖ BLS secret key)` according to the branch's notes; **[verify]** the VRF seed derivation in J3 from `PqKeyStoreSecrets`). A VRF tree needs 2^32 leaf hashes once per key; the loader takes precomputed states where offered and caches what it builds.
 - Bottom trees are prepared ahead of the slot that needs them, so no duty waits seconds for a tree.
@@ -701,7 +702,7 @@ EIP-8453 has no reference vectors and is not in the spec's test generators (`TES
   `.venv/bin/python` is the interpreter `make pyspec` set up.
 
 - **Imports:** `eth_consensus_specs.eip8453.minimal as spec`, `eth_consensus_specs.pq.minimal as pq` for the pre-genesis state, and the spec's test helpers for genesis and keys (`helpers/genesis.py`, `helpers/keys.py`).
-- **Crypto in fixtures:** `xmss.xmss_active = False`, so signatures and proofs are stubs, matching Teku's disabled verification. VRF proofs are real Merkle proofs and are always checked.
+- **Crypto in fixtures:** `xmss.xmss_active = False`, so signatures and proofs are stubs. The tests that replay them build their spec with the no-op verifier and stub proofs (5.11). VRF proofs are real Merkle proofs and are always checked.
 - **Output:** `<suite>/<case>/meta.yaml` plus `*.ssz_snappy`, the layout of consensus-spec-tests. `meta.yaml` records the spec commit. A Teku test fails if any fixture names a different commit than `README.md` pins.
 - **Size:** minimal preset, at most 64 validators. Keep the whole fixture tree under about 2 MB.
 - **Loader:** `PqdcFixtures` in `ethereum/spec` test fixtures, used by tests in `ethereum/spec`, `storage` and `ethereum/statetransition`.
@@ -790,14 +791,14 @@ Fork-independent. Almost all of it is a port.
 
 **A1 · Add the leanXMSS module with its value types** (~450)
 - Port: `infrastructure/xmss/build.gradle`, `XmssPublicKey`, `XmssSignature`, `XmssSecretKey`, `XmssConstants`, `XmssValueTypesTest` (#11652).
-- Change: new Gradle module in `settings.gradle`; `io.github.crate-crypto:lean-pq:0.19.0` in `gradle/versions.gradle`. `XmssSignature.getLeafIndex()` reads the 4-byte little-endian prefix; `XmssSignature.empty()` is all zeros; `XmssConstants.verificationDisabled` is the test switch.
+- Change: new Gradle module in `settings.gradle`; `io.github.crate-crypto:lean-pq:0.19.0` in `gradle/versions.gradle`. `XmssSignature.getLeafIndex()` reads the 4-byte little-endian prefix; `XmssSignature.empty()` is all zeros. It also carried the port's static test switch, `XmssConstants.verificationDisabled`, which A2 removes.
 - Tests: sizes, leaf parsing, the empty signature, round trips.
 
 **A2 · Sign and verify with leanXMSS** (~700 plus vectors)
 - Spec: `xmss_sign`, `xmss_verify`, `xmss_get_leaf_index`; `utils/xmss.py`.
 - Port: `Xmss`, `XmssSigningKey` without its cache code, `XmssTest`, `XmssEthLibVectorsTest`, the 46 EthLib vector files, `xmss_kat.json`.
-- Change: `verify` checks the signature's leaf prefix before calling the library; a key handle is closeable; `prepare(leaf)` builds the bottom tree ahead of signing.
-- Tests: every EthLib vector and the spec's known answer; a signature at another leaf is rejected; the disabled switch.
+- Change: `verify` checks the signature's leaf prefix before calling the library; a key handle is closeable; `prepare(leaf)` builds the bottom tree ahead of signing. `XmssSignatureVerifier` (`LEAN_XMSS`, `NOOP`) replaces A1's static switch: `Xmss.verify` always verifies, and a caller that must not is given `NOOP` (5.11).
+- Tests: every EthLib vector and the spec's known answer; a signature at another leaf is rejected; both verifiers.
 
 **A3 · Save and reload signing-tree caches** (~300)
 - Port: the cache half of `XmssSigningKey`, `XmssSigningKeyCacheTest` (#11710, #11758).
@@ -812,8 +813,8 @@ Fork-independent. Almost all of it is a port.
 
 **A5 · Add the proof backend to the spec module** (~850)
 - Spec: `stark_prove_aggregates`, the EIP-8453 `stark_merge_proofs(proofs, statements)`, `stark_verify_aggregates`; `XMSSAggregateStatement`.
-- Port: `XmssAggregateStatement`, `ProvenStatements`, `XmssSignatureVerifier`, `StarkProver`, `StarkProofVerifier`, `StarkBackend`, `LeanVmStark`, and their three tests, into `spec/logic/versions/pqdc/crypto`.
-- Change: the concatenation stand-in stays for tests; `StarkBackend` chooses it or leanVM.
+- Port: `XmssAggregateStatement`, `ProvenStatements`, `StarkProver`, `StarkProofVerifier`, `StarkBackend`, `LeanVmStark`, and their tests, into `spec/logic/versions/pqdc/crypto`. The port's `XmssSignatureVerifier` is not needed: A2's is used.
+- Change: the concatenation stand-in stays for tests. `StarkBackend` is a value with three kinds, as the spec has (stub while XMSS is inactive, the stand-in, leanVM), handed to whoever proves or verifies. It is not the port's static switch (5.11). The port switched at run time because the spec is built before leanVM starts, so the leanVM kind starts leanVM on first use or when the node asks **[inferred]**.
 - Tests: the stand-in is byte-equal to `stark.py`; statement-to-claim conversion; a wrong leaf passes leanVM but fails the stand-in, which documents trap 4.
 
 **A6 · Hash VRF secrets, leaves and nodes with Keccak-256** (~500)
@@ -996,7 +997,7 @@ Every class here is constructed directly in its tests, against states built from
 **F1 · Verify block, bid, envelope and slashing signatures with XMSS** (~850)
 - Spec: `verify_block_signature`, `verify_execution_payload_bid_signature`, `process_execution_payload_bid`, `verify_execution_payload_envelope_signature`, `process_proposer_slashing`.
 - Port: those parts of `BlockProcessorPq`, `ExecutionPayloadVerifierPq`, `OperationSignatureVerifierPq`.
-- Change: `BlockProcessorPqdc`, `ExecutionPayloadVerifierPqdc`, `OperationSignatureVerifierPqdc`, an `XmssSignatureVerifier` passed through block processing with a disabled mode.
+- Change: `BlockProcessorPqdc`, `ExecutionPayloadVerifierPqdc`, `OperationSignatureVerifierPqdc`. `SpecLogicPqdc` is built with its `XmssSignatureVerifier` and proof backend (5.11): `Spec.create` gains a way to name them, `SpecFactory` always passes the real ones, and `TestSpecFactory` lets a test choose. Block replay and block production, which pass `BLSSignatureVerifier.NOOP` today, must skip XMSS and proof checks too **[verify]**.
 - Tests: each leaf; a self-build bid needs the zero signature; a bid leaf outside the bid range fails; the envelope's signer for self-build and for a builder; `operations` fixtures for bids and proposer slashings.
 
 **F2 · Reveal RANDAO with a VRF proof** (~350)

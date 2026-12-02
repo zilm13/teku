@@ -144,18 +144,6 @@ class XmssValueTypesTest {
         XmssSecretKey.fromBytes(Bytes32.ZERO));
   }
 
-  @Test
-  void verificationShouldBeEnabledUnlessSwitchedOff() {
-    assertThat(XmssConstants.verificationDisabled).isFalse();
-    try {
-      XmssConstants.disableXmssVerification();
-      assertThat(XmssConstants.verificationDisabled).isTrue();
-    } finally {
-      XmssConstants.enableXmssVerification();
-    }
-    assertThat(XmssConstants.verificationDisabled).isFalse();
-  }
-
   private static void assertValueSemantics(
       final Object value, final Object equalValue, final Object differentValue) {
     final Object sameInstance = value;

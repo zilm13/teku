@@ -1,4 +1,7 @@
 dependencies {
 	implementation 'io.consensys.tuweni:tuweni-bytes'
 	implementation 'io.github.crate-crypto:lean-pq'
+
+	testImplementation 'com.fasterxml.jackson.core:jackson-databind'
+	testImplementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml'
 }
