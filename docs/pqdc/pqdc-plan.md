@@ -226,7 +226,7 @@ In the spec's files but unused by EIP-8453 (the config reader ignores them): `PQ
 - **Operations.** `process_operations` allows proposer slashings, attester slashings and at most `MAX_ATTESTATIONS_PQ` attestations, then checks the block's proof (`process_stark`). No deposits, exits, BLS changes or payload attestations.
 - **PTC.** Payload attestation messages are still gossiped and feed fork choice, signed at offset 2. Proposer preferences are signed at offset 3, at most once per slot.
 - **leanXMSS in practice.** Seed 32 bytes, public key 32 bytes. lean-pq's verify does not check the leaf, so Teku compares the signature's 4-byte prefix itself. Signing needs the leaf's bottom tree built; a key caches a few. A leanVM proof is of a set of (public key, message) claims.
-- **Measured with lean-pq 0.19.0 on an Apple M4 Max, 2026-12-02.** Loading a key from its seed 1.2 s, building a bottom tree 1.1 s, signing 10 to 80 ms, verifying a signature 45 µs. leanVM: start 1.4 s, proving 1 to 4 signatures 30 to 40 ms, merging 2 proofs 0.2 s, merging 17 proofs 1.4 s, verifying 5 ms, proof size 166 to 185 kB against `MAX_STARK_PROOF_SIZE` of 2^20. Proving is deterministic: Teku's proof of the spec's known-answer signature is byte-identical to the one `stark.py` makes, and each side verifies the other's.
+- **Measured with lean-pq 0.19.0 on an Apple M4 Max, 2026-12-02.** Loading a key from its seed 1.2 s, building a bottom tree 1.1 s, signing 10 to 80 ms, verifying a signature 45 µs. leanVM: start 1.4 s, proving 1 to 4 signatures 30 to 40 ms, merging 2 proofs 0.2 s, merging 17 proofs 1.4 s, verifying 5 ms, proof size 166 to 185 kB against `MAX_STARK_PROOF_SIZE` of 2^20. Proving is deterministic: Teku's proof of the spec's known-answer signature is byte-identical to the one `stark.py` makes, and each side verifies the other's. The same holds for `StarkBackend`'s prove and merge of two statements, in the stand-in and in leanVM (compared by hash).
 
 ### 4.3 EIP-8453 constants, presets, configs
 
@@ -381,7 +381,7 @@ Functions and where they go. New classes are in `ethereum/spec/.../logic/version
 | `process_height_events`, `advance_height`, `advance_dynasty`, `is_dynasty_ready_to_advance` | `statetransition/HeightEvents` |
 | `upgrade_to_eip8453`, `initialize_genesis_state`, `get_genesis_block` | `forktransition/PqdcGenesis` |
 | `xmss_sign`, `xmss_verify`, `xmss_get_leaf_index` | `infrastructure/xmss`: `Xmss` |
-| `stark_prove_aggregates`, `stark_merge_proofs(proofs, statements)`, `stark_verify_aggregates` | `crypto/StarkProver`, `crypto/StarkProofVerifier`, backed by `LeanVmAggregator` |
+| `stark_prove_aggregates`, `stark_merge_proofs(proofs, statements)`, `stark_verify_aggregates` | `crypto/StarkBackend`, backed by `LeanVmAggregator` on a network |
 | request processors (deposit, withdrawal, consolidation, builder deposit and exit, the two preregistrations, voluntary exit), `get_execution_requests_list` | `execution/ExecutionRequestsProcessorPqdc`, phase O |
 
 ### 4.6 Fork choice
@@ -814,11 +814,18 @@ Fork-independent. Almost all of it is a port.
 
 **A5 · Add the proof backend to the spec module** (~850)
 - Spec: `stark_prove_aggregates`, the EIP-8453 `stark_merge_proofs(proofs, statements)`, `stark_verify_aggregates`; `XMSSAggregateStatement`.
-- Port: `XmssAggregateStatement`, `ProvenStatements`, `StarkProver`, `StarkProofVerifier`, `StarkBackend`, `LeanVmStark`, and their tests, into `spec/logic/versions/pqdc/crypto`. The port's `XmssSignatureVerifier` is not needed: A2's is used.
-- Change: the concatenation stand-in stays for tests. `StarkBackend` is a value with three kinds, as the spec has (stub while XMSS is inactive, the stand-in, leanVM), handed to whoever proves or verifies. It is not the port's static switch (5.11). The port switched at run time because the spec is built before leanVM starts, so the leanVM kind starts leanVM on first use or when the node asks **[inferred]**.
-- Tests: the stand-in is byte-equal to `stark.py`; statement-to-claim conversion; a wrong leaf passes leanVM but fails the stand-in, which documents trap 4.
+- Port: `XmssAggregateStatement`, `LeanVmStark` and the stand-in, with their tests, into `spec/logic/versions/pqdc/crypto`. The port's `StarkProver` and `StarkProofVerifier` become one interface, `StarkBackend`, with the records `SignedStatement` and `ProvenStatements`. The port's `XmssSignatureVerifier` is not needed: A2's is used.
+- Change: `StarkBackend.NOOP`, `concatenated(signatureVerifier)` and `leanVm(aggregator)` are the spec's three kinds (XMSS inactive, the stand-in, leanVM), handed to whoever proves or verifies. It is not the port's static switch (5.11). Statements and signatures are typed. The port's proof-size and mergeability hints wait for the pools that need them (phase I). `ethereum:spec` now exposes `infrastructure:xmss`, so the distribution carries the `lean-pq` jar (17 MB, with natives for Linux, macOS and Windows) from this commit on. Whether the leanVM kind's aggregator starts leanVM when the spec is built or on first use is decided in F1 **[verify]**.
+- Tests: the stand-in over a fake signature check and over real signatures, with the hash of its proof taken from `stark.py`; statement-to-claim conversion; the no-op kind; a wrong leaf passes leanVM but fails the stand-in, which documents trap 4.
 
-**Before A6, decide:** `lean-pq` 0.19.0 has its own VRF tree and verifier (`VrfKey` with a cache, `LeanPq.vrfVerify`), which the port predates. If they compute what the spec's `compute_vrf_*` and `is_valid_vrf_proof` do, A6, A7 and much of J4 shrink to a wrapper. **[verify]** against the executable spec first: the library's root depends on the slot range a key covers.
+**Before A6, decide:** `lean-pq` 0.19.0 has its own VRF tree and verifier (`VrfKey` with a cache, `LeanPq.vrfVerify`), which the port predates. Checked against the executable spec on 2026-12-02:
+
+- The library's verifier accepts the spec test helper's proofs and rejects them for another slot, as `is_valid_vrf_proof` does.
+- A key's secrets equal `compute_vrf_secret`, and its nodes equal `compute_vrf_node` wherever the subtree lies inside the key's slot range. Subtrees outside the range are padded, so a key over part of the slots has another root (its proofs are still valid under that root). A key must cover `[0, 2^31)` to have `compute_vrf_root`.
+- Building a key is single-threaded: 7.7 s for 2^24 slots, so about 16 minutes for the full range on an M4 Max core. The cache is `32 * sqrt(range)` bytes (about 1.5 MB for the full range), reloading takes milliseconds, a proof 1 to 2 ms at 2^24 slots.
+- The port's `VrfTree` derives on all cores (minutes for one key, the same throughput over many keys) and keeps a 1 MiB cache. The port's `VrfLeafZeroState` (J4), the 1,028-byte state that devnet tooling precomputes, has no counterpart in the library.
+
+So A6 and A7 could become one wrapper over the library (about 150 lines in place of about 1,250), leaving J4 to decide whether the devnet state still needs Teku's own hashing.
 
 **A6 · Hash VRF secrets, leaves and nodes with Keccak-256** (~500)
 - Spec: `compute_vrf_secret`, `compute_vrf_leaf`, `compute_vrf_node` (`pq/validator.md`, `pq/beacon-chain.md`).
@@ -883,6 +890,7 @@ Standalone: `SchemaDefinitionsPqdc` exposes them through their own getters until
 **D1 · Add XMSS-keyed `Validator` and `Builder`** (~800)
 - Spec: PQ `Validator`, `Builder`.
 - Port: `ValidatorPq` as `ValidatorPqdc`, `BuilderPq` as `BuilderPqdc`, with the packed view (#11757).
+- Change: the key accessors return `XmssPublicKey`, not the port's `Bytes32`, since the verifier, the aggregator and the statements of phase A take typed keys.
 - Tests: `ssz` fixtures; nine fields with `vrf_root` second; `getPublicKey()` throws.
 
 **D2 · Add preregistration records and the new request containers** (~600)
