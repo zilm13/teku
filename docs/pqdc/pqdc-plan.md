@@ -802,8 +802,8 @@ Fork-independent. Almost all of it is a port.
 
 **A3 · Save and reload signing-tree caches** (~300)
 - Port: the cache half of `XmssSigningKey`, `XmssSigningKeyCacheTest` (#11710, #11758).
-- Change: `cacheToBytes`, `fromCacheBytes`, the bottom-tree cache size.
-- Tests: a reloaded key signs identically; a cache for another key is refused.
+- Change: `cacheToBytes`; `Xmss.loadSigningKey(secretKey, publicKey, cache)`; `cachedBottomTrees`; a key keeps its last 4 bottom trees. The key reports each bottom tree it builds (`prepare`'s result, `onBottomTreeBuilt`), which is when J5 saves the cache. `Xmss.publicParameter` waits for its only user, O7.
+- Tests: a reloaded key signs identically; a cache for another key or seed is refused, and so is a tampered or malformed one; a new bottom tree is reported once; the cache keeps the last four.
 
 **A4 · Prove, merge and verify with leanVM** (~450)
 - Spec: `utils/stark.py`, the leanVM branch.
@@ -816,6 +816,8 @@ Fork-independent. Almost all of it is a port.
 - Port: `XmssAggregateStatement`, `ProvenStatements`, `StarkProver`, `StarkProofVerifier`, `StarkBackend`, `LeanVmStark`, and their tests, into `spec/logic/versions/pqdc/crypto`. The port's `XmssSignatureVerifier` is not needed: A2's is used.
 - Change: the concatenation stand-in stays for tests. `StarkBackend` is a value with three kinds, as the spec has (stub while XMSS is inactive, the stand-in, leanVM), handed to whoever proves or verifies. It is not the port's static switch (5.11). The port switched at run time because the spec is built before leanVM starts, so the leanVM kind starts leanVM on first use or when the node asks **[inferred]**.
 - Tests: the stand-in is byte-equal to `stark.py`; statement-to-claim conversion; a wrong leaf passes leanVM but fails the stand-in, which documents trap 4.
+
+**Before A6, decide:** `lean-pq` 0.19.0 has its own VRF tree and verifier (`VrfKey` with a cache, `LeanPq.vrfVerify`), which the port predates. If they compute what the spec's `compute_vrf_*` and `is_valid_vrf_proof` do, A6, A7 and much of J4 shrink to a wrapper. **[verify]** against the executable spec first: the library's root depends on the slot range a key covers.
 
 **A6 · Hash VRF secrets, leaves and nodes with Keccak-256** (~500)
 - Spec: `compute_vrf_secret`, `compute_vrf_leaf`, `compute_vrf_node` (`pq/validator.md`, `pq/beacon-chain.md`).
@@ -1324,7 +1326,7 @@ Not needed for the first devnet. Each can be scheduled any time after phase F.
 
 **O6 · Load validators from PQ keystores** (~900). Port: the keystore path of `PqValidatorKeyLoader` and the validator source changes (#11675).
 
-**O7 · Add the devnet XMSS cache source and benchmarks** (~900). Port: `DevnetXmssCacheSource` (#11719, #11721), `XmssBenchmark`, `LeanVmBenchmark`.
+**O7 · Add the devnet XMSS cache source and benchmarks** (~900). Port: `DevnetXmssCacheSource` (#11719, #11721) with `Xmss.publicParameter`, `XmssBenchmark`, `LeanVmBenchmark`.
 
 ---
 
