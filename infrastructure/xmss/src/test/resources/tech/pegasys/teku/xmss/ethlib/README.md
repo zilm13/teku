@@ -4,3 +4,6 @@ leanXMSS test vectors copied from EthLib (https://github.com/ethereum/EthLib),
 
 `../xmss_kat.json` is copied from consensus-specs `tests/core/pyspec/eth_consensus_specs/utils/`
 (`pq` branch, unchanged since commit `4dabe73ae`). Licensed CC0-1.0.
+
+`../vrf_kat.json` is written by `../gen_vrf_kat.py` from the consensus-specs executable spec, at
+the commit the file records.

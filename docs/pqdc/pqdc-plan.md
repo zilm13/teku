@@ -106,7 +106,7 @@ Line counts are at the branch tip, main / test. "Port" means: bring the file ove
 |---|---|---|---|
 | leanXMSS module | `infrastructure/xmss/**` (#11652, #11700, #11710, #11732, #11758) | 822 / 740, plus 47 vector files | Port as is (A1–A4) |
 | Proof backend | `spec/logic/versions/pq/crypto/*`, `XmssAggregateStatement` | 482 / 377 | Port (A5) |
-| VRF tree | `spec/signatures/xmss/{VrfKeccak,VrfTree,VrfProver,VrfLeafZeroState}` | 833 / 680 | Port (A6, A7, J4) |
+| VRF tree | `spec/signatures/xmss/{VrfKeccak,VrfTree,VrfProver,VrfLeafZeroState}` | 833 / 680 | Not ported: A6 wraps `lean-pq`'s VRF tree. `VrfLeafZeroState` only if J4 needs it |
 | `Validator` and `Builder` as interfaces | #11656 | about 1,000 with the XMSS variants | Port (C1, C2, D1) |
 | XMSS-signed wrappers | #11660, #11659: `SszXmssSignature`, `SszSignatures`, signed block, header, bid, envelope, preferences, `PayloadAttestationMessagePq` | about 500 / 250 | Port (C3) |
 | Execution requests and preregistrations | #11657, parts of #11656 | about 870 / 300 | Port, with `expiry_epoch` (D2, D3) |
@@ -676,7 +676,7 @@ A validator keeps its BLS identity inside the client (key files, logging) and ga
 - **No process-wide crypto switch** (raised in review, 2026-12-02). The crypto module always verifies. Whoever checks a signature is given an `XmssSignatureVerifier` (`LEAN_XMSS` or `NOOP`, commit A2), the way `BLSSignatureVerifier` is passed today. The Pqdc spec logic is given its verifier and its proof backend when the `Spec` is built: `SpecFactory` always passes the real ones, a test names what it wants (F1, A5). The port instead flips two static switches, `XmssConstants.verificationDisabled` and `StarkBackend`; neither is carried over.
 - Unit and fixture tests build their spec with the no-op verifier and stub proofs, as the spec's own tests run with XMSS inactive. A small real-crypto set signs with leanXMSS and proves with leanVM.
 - On a Pqdc network the node starts leanVM by default and logs `LeanPq.protocolVersion()`. Nodes interoperate only when it matches.
-- **Devnet keys:** derived from each validator's interop BLS key the way the ethpandaops generator derives them (XMSS seed `sha256("leanxmss-seed" ‖ BLS secret key)` according to the branch's notes; **[verify]** the VRF seed derivation in J3 from `PqKeyStoreSecrets`). A VRF tree needs 2^32 leaf hashes once per key; the loader takes precomputed states where offered and caches what it builds.
+- **Devnet keys:** derived from each validator's interop BLS key the way the ethpandaops generator derives them (XMSS seed `sha256("leanxmss-seed" ‖ BLS secret key)` according to the branch's notes; **[verify]** the VRF seed derivation in J3 from `PqKeyStoreSecrets`). A VRF tree takes about 16 minutes on one core to derive, once per key (A6); the loader takes precomputed states where offered and caches what it builds.
 - Bottom trees are prepared ahead of the slot that needs them, so no duty waits seconds for a tree.
 
 ### 5.12 What a Pqdc node does not start
@@ -691,16 +691,15 @@ EIP-8453 has no reference vectors and is not in the spec's test generators (`TES
 
 ### 6.1 Fixture generator
 
-- **Scripts:** `scripts/pqdc/gen_<suite>.py` in the Teku repository. Run from the spec checkout:
+- **Scripts:** `gen_<suite>.py` in the Teku repository, kept in the test resources next to the fixtures they write and not in the root `scripts/` (asked for in the review of A6, 2026-12-03: the root is too prominent a place for test-only helpers). The spec fixtures' generators go in a `generators` directory beside `fixtures`. Run them with the spec checkout's interpreter:
 
   ```bash
-  cd /Users/work/projects/consensus-specs
-  git rev-parse HEAD   # must print 9491e4a02...
-  .venv/bin/python /Users/work/projects/teku/scripts/pqdc/gen_ssz.py \
-    --out /Users/work/projects/teku/ethereum/spec/src/test/resources/tech/pegasys/teku/spec/pqdc/fixtures
+  git -C /Users/work/projects/consensus-specs rev-parse HEAD   # must print 9491e4a02...
+  cd /Users/work/projects/teku/ethereum/spec/src/test/resources/tech/pegasys/teku/spec/pqdc
+  /Users/work/projects/consensus-specs/.venv/bin/python generators/gen_ssz.py --out fixtures
   ```
 
-  `.venv/bin/python` is the interpreter `make pyspec` set up.
+  `.venv/bin/python` is the interpreter `make pyspec` set up. A script reads the spec commit from the checkout it imports the spec from, as `gen_vrf_kat.py` does (A6), so it runs from any directory. Whether the fixtures sit in the test resources or in the test fixtures' resources, which other modules can read, is settled in C5 **[verify]**.
 
 - **Imports:** `eth_consensus_specs.eip8453.minimal as spec`, `eth_consensus_specs.pq.minimal as pq` for the pre-genesis state, and the spec's test helpers for genesis and keys (`helpers/genesis.py`, `helpers/keys.py`).
 - **Crypto in fixtures:** `xmss.xmss_active = False`, so signatures and proofs are stubs. The tests that replay them build their spec with the no-op verifier and stub proofs (5.11). VRF proofs are real Merkle proofs and are always checked.
@@ -762,11 +761,11 @@ Gossip rules, timing, persistence, key handling and the validator duty flow are 
 
 ## 7. Commit plan
 
-103 commits for version 1 in 14 phases, roughly 70,000 lines, plus 7 deferred commits in phase O. Each entry: what the spec says, what it ports, what changes, what the tests are, and an estimated size.
+102 commits for version 1 in 14 phases, roughly 69,000 lines, plus 7 deferred commits in phase O. Each entry: what the spec says, what it ports, what changes, what the tests are, and an estimated size.
 
 | Phase | Commits | Ends when | Can overlap with |
 |---|---|---|---|
-| A. Crypto foundation | A1–A7 | leanXMSS known-answer tests pass; a leanVM proof verifies | B, C |
+| A. Crypto foundation | A1–A6 | leanXMSS known-answer tests pass; a leanVM proof verifies | B, C |
 | B. Milestone skeleton | B1–B4 | PQDC at genesis runs as Gloas | A, C |
 | C. Groundwork in shared types | C1–C5 | no behaviour change; fixtures load | A, B |
 | D. Containers | D1–D11 | every container's root matches the executable spec | |
@@ -788,7 +787,7 @@ Fixtures grow with the code. A commit whose tests name a fixture suite also adds
 
 ### Phase A. Crypto foundation
 
-Fork-independent. Almost all of it is a port.
+Fork-independent. A1 to A5 are ports; A6 wraps the library where the port had its own code.
 
 **A1 · Add the leanXMSS module with its value types** (~450)
 - Port: `infrastructure/xmss/build.gradle`, `XmssPublicKey`, `XmssSignature`, `XmssSecretKey`, `XmssConstants`, `XmssValueTypesTest` (#11652).
@@ -818,27 +817,23 @@ Fork-independent. Almost all of it is a port.
 - Change: `StarkBackend.NOOP`, `concatenated(signatureVerifier)` and `leanVm(aggregator)` are the spec's three kinds (XMSS inactive, the stand-in, leanVM), handed to whoever proves or verifies. It is not the port's static switch (5.11). Statements and signatures are typed. The port's proof-size and mergeability hints wait for the pools that need them (phase I). `ethereum:spec` now exposes `infrastructure:xmss`, so the distribution carries the `lean-pq` jar (17 MB, with natives for Linux, macOS and Windows) from this commit on. Whether the leanVM kind's aggregator starts leanVM when the spec is built or on first use is decided in F1 **[verify]**.
 - Tests: the stand-in over a fake signature check and over real signatures, with the hash of its proof taken from `stark.py`; statement-to-claim conversion; the no-op kind; a wrong leaf passes leanVM but fails the stand-in, which documents trap 4.
 
-**Before A6, decide:** `lean-pq` 0.19.0 has its own VRF tree and verifier (`VrfKey` with a cache, `LeanPq.vrfVerify`), which the port predates. Checked against the executable spec on 2026-12-02:
-
-- The library's verifier accepts the spec test helper's proofs and rejects them for another slot, as `is_valid_vrf_proof` does.
-- A key's secrets equal `compute_vrf_secret`, and its nodes equal `compute_vrf_node` wherever the subtree lies inside the key's slot range. Subtrees outside the range are padded, so a key over part of the slots has another root (its proofs are still valid under that root). A key must cover `[0, 2^31)` to have `compute_vrf_root`.
-- Building a key is single-threaded: 7.7 s for 2^24 slots, so about 16 minutes for the full range on an M4 Max core. The cache is `32 * sqrt(range)` bytes (about 1.5 MB for the full range), reloading takes milliseconds, a proof 1 to 2 ms at 2^24 slots.
-- The port's `VrfTree` derives on all cores (minutes for one key, the same throughput over many keys) and keeps a 1 MiB cache. The port's `VrfLeafZeroState` (J4), the 1,028-byte state that devnet tooling precomputes, has no counterpart in the library.
-
-So A6 and A7 could become one wrapper over the library (about 150 lines in place of about 1,250), leaving J4 to decide whether the devnet state still needs Teku's own hashing.
-
-**A6 · Hash VRF secrets, leaves and nodes with Keccak-256** (~500)
-- Spec: `compute_vrf_secret`, `compute_vrf_leaf`, `compute_vrf_node` (`pq/validator.md`, `pq/beacon-chain.md`).
-- Port: `VrfKeccak`, `VrfKeccakTest`.
-- Tests: against the spec's functions for a handful of seeds and indices; the optimised hash equals a plain Keccak-256.
-
-**A7 · Build VRF trees and proofs** (~750)
-- Spec: `compute_vrf_root`, `compute_vrf_proof`, the walk in `is_valid_vrf_proof`.
-- Port: `VrfTree`, `VrfProver`, `VrfTreeTest`.
-- Change: the tree keeps level 16 and above (1 MiB per validator) and can be saved and restored; `computeRootFromProof(proof, slot)` for verification.
-- Tests: a small-depth tree against a naive implementation; save and restore; a proof for a wrong slot does not reach the root.
+**A6 · Build VRF trees and proofs with lean-pq** (~450)
+- Spec: `compute_vrf_secret`, `compute_vrf_leaf`, `compute_vrf_node`, `compute_vrf_root`, `compute_vrf_proof`, the walk in `is_valid_vrf_proof`.
+- Change: `VrfTree` (derive from a seed, root, proof for a slot, cache out and in) and `Vrf.verify`, in `infrastructure/xmss` over `lean-pq`'s `VrfKey` and `vrfVerify`. This replaces the port's own tree, `VrfKeccak`, `VrfTree` and `VrfProver` (about 1,250 lines with tests), which predate the library's (decided 2026-12-02). `gen_vrf_kat.py`, in the test resources next to the `vrf_kat.json` it writes, takes the known answers from the executable spec.
+- Tests: the verifier on the spec test helper's proof, with every chunk tampered in turn; a tree's secret and lowest siblings against `compute_vrf_secret` and `compute_vrf_node`, at slot 5 and at the last slot, 2^31 - 1; proofs open only their slot; the cache round trip, and a cache of another seed or root is refused. The tests derive trees of 64 slots, because the full tree is too slow for a test.
+- What was checked against the executable spec:
+  - The library's verifier accepts the spec test helper's proofs and rejects them for another slot, as `is_valid_vrf_proof` does. It rejects every slot from 2^31 on.
+  - A key's secrets equal `compute_vrf_secret`, and its nodes equal `compute_vrf_node` wherever the subtree lies inside the key's slot range. Subtrees outside the range are padded, so a key over part of the slots has another root (its proofs are still valid under that root). A key must cover `[0, 2^31)` to have `compute_vrf_root`, and that is the only tree the public API derives.
+  - Building a key is single-threaded and linear in its slots: 2.27 million slots per CPU second on an M4 Max core, measured from 2^20 to 2^28 slots.
+  - The full tree was derived once through `VrfTree.derive`, outside the tests: 16.5 minutes (992 s of CPU, the same on the clock). Its cache is 1 MiB (8 bytes of range, then 2^15 nodes), reloads in 75 ms and gives a proof in 34 ms. Its proofs at slots 0, 5, 123456789 and 2^31 - 1 verify under its root and fail for the neighbouring slot.
+  - The library's Python binding gives the same root for that seed, and there the proofs at those four slots carry the spec's secret and lowest eight siblings.
+  - A cache of another seed, another root or with one bit flipped is refused.
+- Not covered: the port's `VrfLeafZeroState`, the 1,028-byte state per validator that devnet tooling precomputes. The library has no counterpart, so J4 decides whether Teku still needs its own hashing for it.
+- For J3: a tree over the first 2^20 slots derives in half a second and is valid under its own root. If a local devnet's genesis is ours to make, that gives it keys at once. The factory for such a tree is package-private for now, used by the tests.
 
 ### Phase B. Milestone skeleton
+
+The model is `228779f8ba`, "Add barebone Heze fork" (#10398): 106 files and 2,444 added lines in one commit, split here into four.
 
 **B1 · Add the PQDC milestone with its PQ-layer config** (~800)
 - Spec: section 4.2; `fork.md` configs.
@@ -880,7 +875,7 @@ No behaviour change for existing forks. Each commit must leave the full test sui
 - Tests: packing, bounds, round trip, a known root.
 
 **C5 · Add the executable-spec fixture generator and loader** (~450)
-- Change: `scripts/pqdc/common.py` (imports, config override, XMSS off, genesis builder, writer), `gen_ssz.py` with its first case, `README.md` with the pin and commands; `PqdcFixtures` loader in the spec module's test fixtures.
+- Change: a `generators` directory beside the fixtures (6.1) with `common.py` (imports, config override, XMSS off, genesis builder, writer), `gen_ssz.py` with its first case and `README.md` with the pin and commands; `PqdcFixtures` loader in the spec module's test fixtures.
 - Tests: the loader reads the first fixture; every fixture's `meta.yaml` names the pinned commit.
 
 ### Phase D. Containers
@@ -1187,7 +1182,7 @@ New code throughout. Nothing here touches `ForkChoice`, `RecentChainData` or pro
 - Tests: the derived public key and VRF root of interop validator 0 equal the ones in the Go-built genesis fixture.
 
 **J4 · Load VRF trees from saved and precomputed states** (~850)
-- Port: #11704: `VrfLeafZeroState` with its test and resource, the VRF cache file next to the key, the loader's checks (one cached node recomputed from the seed, the cache opens to the registered root).
+- Port: #11704: the VRF cache file next to the key and the loader's checks. The cache is A6's (`VrfTree.cacheToBytes`, `fromCache`), which already refuses another seed or root. `VrfLeafZeroState`, with its test and resource, only if devnet tooling still publishes that state and nothing else: it needs Teku's own Keccak hashing of leaves and nodes **[verify]**.
 - Change: `--Xvalidators-pqdc-vrf-state-url`, also accepting a local path.
 - Tests: a saved tree is reused; a tree for another seed is rejected and rebuilt.
 
@@ -1341,13 +1336,13 @@ Not needed for the first devnet. Each can be scheduled any time after phase F.
 
 ## 8. Risks and open questions
 
-1. **Size.** About 70,000 lines in 103 commits before the first devnet, of which the PQ foundation (phases A, C, parts of D to F, J) is roughly a third. The first runnable result comes late, after phase L. Phases A to C and G can be reviewed in parallel with the state transition to shorten the path.
+1. **Size.** About 69,000 lines in 102 commits before the first devnet, of which the PQ foundation (phases A, C, parts of D to F, J) is roughly a third. The first runnable result comes late, after phase L. Phases A to C and G can be reviewed in parallel with the state transition to shorten the path.
 2. **Spec churn.** `dc-pq-yolo` is one commit on a research branch that changes daily. Every fixture names its commit, so a re-pin shows up as failing fixtures rather than silent drift. Re-read `git diff <old> <new> -- specs/_features/eip8453 specs/_features/pq` before each re-pin.
 3. **Port drift.** The port source follows an older PQ spec (section 3.3) and was written for other milestones. A port that compiles is not thereby correct: each is re-read against the spec, and the PQ-layer rules get their own fixtures (`operations`, `epoch`).
 4. **The finalized-checkpoint adapter** (section 5.5) is the largest integration risk. If the audit in H6 finds more than a handful of epoch-start assumptions, the fallback is to carry the finalized slot explicitly through the store.
 5. **The storage seam** (H1, H3). The block index interface is small today, but `ProtoNodeData` and `BlockCheckpoints` carry Casper FFG shapes, and the tree's post-state facts are not in the stored block metadata. H3 decides whether to replay at startup or store them.
 6. **Proving against the slot timeline.** One proof at a time per process. Head vote aggregates must be proven between 40% and 60% of the slot and FG aggregates between 60% and 80%; on minimal that is 1.2 s each. Measured on the port source: 64 signatures in 68 ms, merging 4 proofs in 221 ms. Fine for a small devnet; a node with many validators in several committees will collide.
-7. **Key material.** A VRF tree costs 2^32 leaf hashes per key, a signing key seconds to build, each bottom tree seconds more. Devnets depend on derived keys with saved or precomputed trees (J3 to J6). Without them a 64-validator node needs a long first start.
+7. **Key material.** A VRF tree takes about 16 minutes on one core to derive, a signing key about a second to build, each bottom tree a second more. Devnets depend on derived keys with saved or precomputed trees (J3 to J6). Without them a 64-validator node needs a long first start.
 8. **Head vote openings every slot.** Each validator needs its secret for every slot (one hash) and a full VRF proof when it wins (K3).
 9. **Cost of the spec's loops.** `has_quorum` walks the active set three times per block; `get_attestation_committee` and `get_fg_duty_positions` walk the registry; the lottery sums a snapshot's weights. Caches are planned where the spec suggests them (E3, E5). Measure before optimising further.
 10. **Genesis agreement.** Other clients must derive the same genesis from the same PQ genesis. Compare state and block roots before anything else on a shared devnet.
@@ -1402,8 +1397,8 @@ git diff --cached --shortstat
 | #11652 | leanXMSS module | A1, A2 |
 | #11710, #11758 | signing-tree caches | A3, J5 |
 | #11732 | leanVM in process | A4, A5 |
-| #11702 | Keccak VRF hashing, keys derived from BLS keys | A6, J3 |
-| #11673 | VRF tree, leaf protection, signer | A7, J1, J2 |
+| #11702 | Keccak VRF hashing, keys derived from BLS keys | J3 (the hashing is not ported, see A6) |
+| #11673 | VRF tree, leaf protection, signer | J1, J2 (the tree is not ported, see A6) |
 | #11704 | precomputed VRF states | J4 |
 | #11700 | bottom-tree warm-up | J6 |
 | #11656 | `Validator` and `Builder` interfaces, XMSS variants, preregistration records, PQ state schema | C1, C2, D1, D2, D8, D11 |
