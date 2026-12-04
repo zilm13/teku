@@ -391,7 +391,7 @@ class ForkChoiceUtilTest {
   }
 
   @ParameterizedTest
-  @EnumSource(SpecMilestone.class)
+  @EnumSource(value = SpecMilestone.class, mode = EnumSource.Mode.EXCLUDE, names = "PQDC")
   void createAvailabilityCheckerOnBlock_shouldCreateExpectedAvailabilityChecker(
       final SpecMilestone milestone) {
     final Spec spec = TestSpecFactory.createMinimal(milestone);
@@ -424,7 +424,7 @@ class ForkChoiceUtilTest {
   }
 
   @ParameterizedTest
-  @EnumSource(SpecMilestone.class)
+  @EnumSource(value = SpecMilestone.class, mode = EnumSource.Mode.EXCLUDE, names = "PQDC")
   void createAvailabilityCheckerOnExecutionPayloadEnvelope_shouldCreateExpectedAvailabilityChecker(
       final SpecMilestone milestone) {
     final Spec spec = TestSpecFactory.createMinimal(milestone);

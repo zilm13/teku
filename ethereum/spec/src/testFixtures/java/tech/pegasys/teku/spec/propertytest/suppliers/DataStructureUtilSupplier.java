@@ -33,7 +33,8 @@ public abstract class DataStructureUtilSupplier<T> implements ArbitrarySupplier<
 
   protected DataStructureUtilSupplier(
       final Function<DataStructureUtil, T> accessor, final SpecMilestone minimumSpecMilestone) {
-    this(accessor, minimumSpecMilestone, SpecMilestone.getHighestMilestone());
+    // TODO: back to getHighestMilestone() once Pqdc has a spec
+    this(accessor, minimumSpecMilestone, SpecMilestone.HEZE);
   }
 
   protected DataStructureUtilSupplier(

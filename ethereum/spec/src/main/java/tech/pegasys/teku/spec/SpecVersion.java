@@ -90,6 +90,8 @@ public class SpecVersion extends DelegatingSpecLogic {
           specConfig.toVersionGloas().map(config -> createGloas(config, schemaRegistryBuilder));
       case HEZE ->
           specConfig.toVersionHeze().map(config -> createHeze(config, schemaRegistryBuilder));
+      // No config carries Pqdc yet
+      case PQDC -> Optional.empty();
     };
   }
 

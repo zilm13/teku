@@ -108,6 +108,14 @@ class SpecVersionTest {
         actualVersion =
             SpecVersion.create(SpecMilestone.HEZE, minimalConfig, SchemaRegistryBuilder.create());
       }
+      case PQDC -> {
+        // No config carries Pqdc yet
+        assertThat(
+                SpecVersion.create(
+                    SpecMilestone.PQDC, minimalConfig, SchemaRegistryBuilder.create()))
+            .isEmpty();
+        return;
+      }
     }
 
     assertThat(actualVersion).isPresent();

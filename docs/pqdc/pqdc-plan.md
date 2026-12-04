@@ -89,14 +89,14 @@ Each entry in [section 7](#7-commit-plan) is one commit. Work them in order with
 ### 3.1 Master today
 
 - Milestones: `PHASE0 … FULU, GLOAS, HEZE`. Heze is Gloas plus inclusion-list schemas and config, EIP-8365's deposit rule in `EpochProcessorHeze`, and an upgrade that sets the fork version. It changes no state or block container.
-- `ForkSchedule` needs milestones in order with non-decreasing epochs. Milestones at the same epoch are overshadowed by the later one, so "everything at epoch 0, Pqdc last" works. A network config that leaves `HEZE_FORK_EPOCH` in the far future (the spec lineage has no Heze) would be rejected, so Pqdc's config builder pulls earlier unscheduled forks to its own epoch (commit B1).
+- `ForkSchedule` needs milestones in order with non-decreasing epochs. Milestones at the same epoch are overshadowed by the later one, so "everything at epoch 0, Pqdc last" works. A network config that leaves `HEZE_FORK_EPOCH` in the far future (the spec lineage has no Heze) would be rejected, so Pqdc's config builder pulls earlier unscheduled forks to its own epoch (commit B2).
 - SSZ: progressive containers with gaps, progressive lists, bit lists and byte lists exist. There is no `uint16` primitive.
 - `Validator` is one concrete packed `Container8` with a BLS public key. `Builder` is one concrete class. `AttestationData` is one static five-field container shared by every fork.
 - Signed containers (`SignedBeaconBlock`, `SignedBeaconBlockHeader`, `SignedExecutionPayloadBid`, `SignedExecutionPayloadEnvelope`, `SignedProposerPreferences`) hold a BLS signature.
 - Fork choice: `ForkChoice` (1,600 lines) over protoarray. Only six main classes use `ForkChoice` directly (`BlockImporter`, `AttestationManager`, `DefaultExecutionPayloadManager`, `DefaultSyncService`, `BeaconChainController`, `BeaconChainControllerFacade`). Besides `ForkChoice`, only `Store`, `StoreBuilder`, `UpdatableStore` and `RecentChainData` name the concrete protoarray `ForkChoiceStrategy`; every other caller of `getForkChoiceStrategy()` (24 files use it) sees the `ReadOnlyForkChoiceStrategy` interface. The seam for a new fork choice is therefore narrow.
 - Config loading rejects unknown keys unless told to ignore them. The spec's config files carry PQ and EIP-8483 keys that Pqdc does not use.
 - About 55 main files read the state's Casper FFG finalized checkpoint, some 40 of them outside the spec module.
-- 40 test classes run on "all milestones". They must not pick up Pqdc before it can run them (commit B4).
+- 40 test classes run on "all milestones", and 19 more take their milestones from the enum. They must not pick up Pqdc before it can run them (commit B1).
 
 ### 3.2 What `origin/pq-devnet-1` offers
 
@@ -129,7 +129,7 @@ The branch follows PQ at `4c296784`. Between that and `c8608e56d`:
 
 | Change | Affects |
 |---|---|
-| Preregistration expiry in epochs: `expiry_epoch`, `PREREGISTRATION_EXPIRY_EPOCHS`; both limits now in `pq.yaml` (mainnet 524,288 and 8,192; minimal 64 and 8) | D2, B1 |
+| Preregistration expiry in epochs: `expiry_epoch`, `PREREGISTRATION_EXPIRY_EPOCHS`; both limits now in `pq.yaml` (mainnet 524,288 and 8,192; minimal 64 and 8) | D2, B2 |
 | `is_active_*_preregistration` and the index getters removed; `get_validator_preregistration`, `get_builder_preregistration`; requests check capacity first and never replace in place; the expiry sweep is measured against the latest payload's epoch | E9, O1 |
 | `initiate_validator_consolidation` helper; PQ `process_parent_execution_payload` verifies against the PQ request type only | O2, F7 |
 | Bid gossip ignores a bid received before the previous slot's payload attestation deadline | M3 |
@@ -554,7 +554,7 @@ git diff --no-index <(git show origin/pq-devnet-1:<old path>) <new path>
 
 Until the switch commit (F9), `SchemaDefinitionsPqdc` and `SpecLogicPqdc` behave as Gloas. New containers and logic classes are constructed directly in their own tests. This keeps every intermediate commit green, at the cost of a period where the milestone is not yet the real fork.
 
-Tests that run on "all milestones" stop at Heze unless they name Pqdc (commit B4), so the switch does not have to touch them.
+Tests that run on "all milestones" stop at Heze unless they name Pqdc (commit B1), so the switch does not have to touch them.
 
 After the switch, the node cannot run a network until fork choice (phases G, H), block production (I) and duties (J, K) exist. Unit and fixture tests cover the gap.
 
@@ -761,12 +761,12 @@ Gossip rules, timing, persistence, key handling and the validator duty flow are 
 
 ## 7. Commit plan
 
-102 commits for version 1 in 14 phases, roughly 69,000 lines, plus 7 deferred commits in phase O. Each entry: what the spec says, what it ports, what changes, what the tests are, and an estimated size.
+103 commits for version 1 in 14 phases, roughly 69,000 lines, plus 7 deferred commits in phase O. Each entry: what the spec says, what it ports, what changes, what the tests are, and an estimated size.
 
 | Phase | Commits | Ends when | Can overlap with |
 |---|---|---|---|
 | A. Crypto foundation | A1–A6 | leanXMSS known-answer tests pass; a leanVM proof verifies | B, C |
-| B. Milestone skeleton | B1–B4 | PQDC at genesis runs as Gloas | A, C |
+| B. Milestone skeleton | B1–B5 | PQDC at genesis runs as Gloas | A, C |
 | C. Groundwork in shared types | C1–C5 | no behaviour change; fixtures load | A, B |
 | D. Containers | D1–D11 | every container's root matches the executable spec | |
 | E. State transition helpers | E1–E12 | helper, epoch and genesis fixtures pass | |
@@ -833,25 +833,34 @@ Fork-independent. A1 to A5 are ports; A6 wraps the library where the port had it
 
 ### Phase B. Milestone skeleton
 
-The model is `228779f8ba`, "Add barebone Heze fork" (#10398): 106 files and 2,444 added lines in one commit, split here into four.
+The model is `228779f8ba`, "Add barebone Heze fork" (#10398): 106 files and 2,444 added lines in one commit, split here into five.
 
-**B1 · Add the PQDC milestone with its PQ-layer config** (~800)
+The enum constant cannot land on its own (found when B1 was built, 2026-12-03). The build runs with `-Werror`, so every switch over the milestone has to name it. The REST API's version enum is generated from it. Tests that walk the enum would ask for a spec that does not exist yet. B1 carries that sweep and nothing else; the config follows in B2.
+
+**B1 · Add the PQDC milestone** (~250 changed lines in 108 files, 61 of them one-line JSON fixtures)
+- Change: `SpecMilestone.PQDC`, after `HEZE`. No config carries it yet: its fork version and epoch lookups are empty and `SpecVersion.create` makes no version for it, until B2 and B4.
+- Switch arms: Pqdc joins the Gloas and Heze arm in `Spec.getMaxBlobsPerBlockAtSlot`, `Eth2P2PNetworkBuilder`, `MilestoneBasedEngineJsonRpcMethodsResolver` and `ForkAwareTimeBasedEventAdapter`, and in the test fixtures `DataStructureUtil` and `Eth2P2PNetworkFactory`. `TestSpecFactory.createMinimal` and `createMainnet` throw for it until B4. Test switches that build a spec per milestone reject it.
+- Tests on every milestone stop at Heze (5.3): `TestSpecContext(allMilestones = true)` by one change in `TestSpecInvocationContextProvider`, the two property-test suppliers, and the 19 test classes that take their milestones from the enum (`@EnumSource`, `values()`, `getAllMilestonesFrom`, `getHighestMilestone`). The tests of the enum itself, of the schema registry and of `HeadV2Event` still walk all of it. Each line that names Heze where the last milestone was expected, and each arm that throws for Pqdc, has a TODO above it, 27 in all (review of B1, 2026-12-04). The `@EnumSource` exclusions name `PQDC` themselves and have none.
+- REST: the version enum in 61 JSON fixtures gains `pqdc`.
+- Tests: `SpecMilestoneTest` (last milestone, after Heze, no fork yet); `TestSpecInvocationContextProviderTest` (all milestones stop at Heze; a class that names Pqdc gets it); `SpecVersionTest` (no version yet).
+
+**B2 · Add the PQ-layer config** (~800)
 - Spec: section 4.2; `fork.md` configs.
-- Change: `SpecMilestone.PQDC` with its fork version and epoch lookups; `SpecConfigPqdc`, `SpecConfigPqdcImpl`, `PqdcBuilder` and the `SpecConfigBuilder`, `SpecConfigReader`, `SpecConfigLoader`, `SpecConfig.toVersionPqdc()` wiring, following Heze's. Keys: `EIP8453_FORK_VERSION`, `EIP8453_FORK_EPOCH` and the PQ-layer keys in use. The unused keys of 4.2 join `KEYS_TO_IGNORE`. Earlier forks left unscheduled are pulled to Pqdc's epoch. Presets `pqdc.yaml` for mainnet, minimal, gnosis, swift (the last two follow mainnet **[inferred]**).
-- Tests: both presets against the spec's `pq.yaml`; the spec's `minimal.yaml` loads with every fork epoch set to 0; a config with only `EIP8453_FORK_EPOCH: 0` gives an ordered schedule with Pqdc as the genesis milestone.
+- Change: `SpecMilestone`'s fork version and epoch lookups for Pqdc; `SpecConfigPqdc`, `SpecConfigPqdcImpl`, `PqdcBuilder` and the `SpecConfigBuilder`, `SpecConfigReader`, `SpecConfigLoader`, `SpecConfig.toVersionPqdc()` wiring, following Heze's. Keys: `EIP8453_FORK_VERSION`, `EIP8453_FORK_EPOCH` and the PQ-layer keys in use. The unused keys of 4.2 join `KEYS_TO_IGNORE`. Earlier forks left unscheduled are pulled to Pqdc's epoch. `MiscHelpers.computeForkVersion`, a chain of fork epochs, gains Pqdc's. Presets `pqdc.yaml` for mainnet, minimal, gnosis, swift (the last two follow mainnet **[inferred]**).
+- Tests: both presets against the spec's `pq.yaml`; the spec's `minimal.yaml` loads with every fork epoch set to 0; a config with only `EIP8453_FORK_EPOCH: 0` has every fork epoch at 0 (that Pqdc is then the genesis milestone is tested in B4, which makes the spec version); `computeForkVersion` before and from the Pqdc epoch.
 
-**B2 · Add the decoupled-consensus presets, configs and constants** (~700)
+**B3 · Add the decoupled-consensus presets, configs and constants** (~700)
 - Spec: section 4.3.
 - Change: the 17 presets and 9 configs on `SpecConfigPqdc`; `PqdcConstants` (flags, weights, domains, leaf offsets, windows, the PQ constants of 4.2); the five preset invariants and the penalty-weight rule fail config loading.
 - Tests: every key against the spec's `eip8453.yaml` for both presets; one test per invariant.
 
-**B3 · Create the PQDC spec version on Gloas logic** (~800)
-- Change: `SpecVersion.createPqdc`, `SpecFactory`, `SchemaRegistryBuilder`, `SchemaDefinitionsPqdc` (extends Heze's, nothing added yet), `SpecLogicPqdc` (Gloas wiring with `EpochProcessorGloas`, not Heze's), an interim `PqdcStateUpgrade` that only sets the fork version, `Spec` accessors, `TestSpecFactory.createMinimalPqdc()` and siblings, `DataStructureUtil`.
-- Tests: `SpecVersionTest`, `SpecFactoryTest`; the Pqdc epoch processor does not apply the EIP-8365 deposit rule.
+**B4 · Create the PQDC spec version on Gloas logic** (~800)
+- Change: `SpecVersion.createPqdc`, `SpecFactory`, `SchemaRegistryBuilder`, `SchemaDefinitionsPqdc` (extends Heze's, nothing added yet), `SpecLogicPqdc` (Gloas wiring with `EpochProcessorGloas`, not Heze's), an interim `PqdcStateUpgrade` that only sets the fork version, `Spec` accessors, `TestSpecFactory.createMinimalPqdc()` and siblings in place of B1's throwing arms. Two guards that B1 stopped at Heze cover every milestone again: `SchemaDefinitionCacheTest` and `MiscHelpersTest.computeForkVersion_seesAllForks`. B1's 27 TODOs are revisited. Resolved here: `TestSpecFactory`'s two arms, the `SchemaDefinitionCacheTest` source and the REST helper `startRestAPIAtGenesisWithHighestSupportedMilestone` (**[verify]** that the OpenAPI docs do not change, since Pqdc's schemas are Heze's). A line that 5.3 keeps at Heze through the switch has its TODO reworded to name what it waits for.
+- Tests: `SpecVersionTest`, `SpecFactoryTest`; a config with only `EIP8453_FORK_EPOCH: 0` gives a schedule with Pqdc as the genesis milestone; the Pqdc epoch processor does not apply the EIP-8365 deposit rule.
 
-**B4 · Wire the milestone through the other modules** (~500 plus one-line fixture changes)
-- Change: the Heze arms of `Eth2P2PNetworkBuilder` gain `PQDC`; `Eth2NetworkConfiguration` and `Eth2NetworkOptions` (`--Xnetwork-pqdc-fork-epoch`, `--Xnetwork-pqdc-fork-version`); `MilestoneBasedEngineJsonRpcMethodsResolver`; `ForkAwareTimeBasedEventAdapter`; `TestFork`. `TestSpecContext(allMilestones = true)` and the five tests that walk `SpecMilestone.values()` stop at Heze unless Pqdc is named. REST: the milestone joins the version enums in the JSON schema fixtures; tests that need a block JSON per milestone leave Pqdc out.
-- Tests: option parsing; an all-milestones test class does not get a Pqdc spec.
+**B5 · Add the network options** (~300)
+- Change: `Eth2NetworkConfiguration` and `Eth2NetworkOptions` (`--Xnetwork-pqdc-fork-epoch`, `--Xnetwork-pqdc-fork-version`). The rest of what this entry held (switch arms, all-milestones tests, REST fixtures) moved to B1. `TestFork` needs nothing: it names the forks that have reference tests, and Pqdc has none.
+- Tests: option parsing.
 
 ### Phase C. Groundwork in shared types
 
@@ -867,8 +876,8 @@ No behaviour change for existing forks. Each commit must leave the full test sui
 
 **C3 · Let signed containers carry a BLS or an XMSS signature** (~750; seam: block and header, then the rest)
 - Port: #11660 and #11659: `SszXmssSignature`, `SszXmssSignatureSchema`, `SszSignatures`; the signature field of `SignedBeaconBlock`, `SignedBeaconBlockHeader` (second static schema, also for `ProposerSlashing`), `SignedExecutionPayloadBid`, `SignedExecutionPayloadEnvelope`, `SignedProposerPreferences`; `PayloadAttestationMessagePq` as `PayloadAttestationMessagePqdc`.
-- Change: the schema decides the signature type. `getSignature()` throws on an XMSS-signed object; `getXmssSignature()` is added. A self-built bid can be created with the empty signature of either kind.
-- Tests: round trips for both kinds; the guards; BLS-signed objects serialize exactly as before.
+- Change: the schema decides the signature type. `getSignature()` throws on an XMSS-signed object; `getXmssSignature()` is added. A self-built bid can be created with the empty signature of either kind. `BeaconBlockInvariants` and `ExecutionPayloadEnvelopeInvariants` read a slot from raw bytes to choose the schema (`Spec.deserializeSignedBeaconBlock`, `KvStoreDatabase`), and find the message by its offset: 4 + 96 behind a BLS signature, 4 + 2,404 behind an XMSS one. Both accept either, as on the branch (found in B1: `BeaconBlockInvariantsTest` walks the milestones).
+- Tests: round trips for both kinds; the guards; BLS-signed objects serialize exactly as before; the slot read from the raw bytes of an XMSS-signed block and envelope.
 
 **C4 · Add a `uint16` SSZ primitive** (~350)
 - Change: `SszUInt16`, `SszPrimitiveSchemas.UINT16_SCHEMA` (two bytes little-endian, 16 per chunk), usable in `SszPrimitiveListSchema`, fixed and progressive.
@@ -1255,7 +1264,7 @@ New code throughout. Nothing here touches `ForkChoice`, `RecentChainData` or pro
 **M1 · Add the Pqdc gossip topics and encodings** (~800)
 - Spec: `p2p-interface.md`, topics table and SSZ bounds.
 - Change: `GossipForkSubscriptionsPqdc`; gossip managers for `head_vote`, `head_vote_aggregate`, `attestation_aggregate`, `attestation_{subnet_id}`; none for the removed topics; the size bounds.
-- Tests: topic names per fork digest; bounds; the topic filter.
+- Tests: topic names per fork digest; bounds; the topic filter; the subscription limits hold for Pqdc's topics (`GossipTopicsTest` checks them up to Heze since B1).
 
 **M2 · Validate blocks on gossip** (~700)
 - Spec: `validate_beacon_block_gossip`, `verify_block_body_operation_limits`, `is_finalized_ancestor`.
@@ -1336,7 +1345,7 @@ Not needed for the first devnet. Each can be scheduled any time after phase F.
 
 ## 8. Risks and open questions
 
-1. **Size.** About 69,000 lines in 102 commits before the first devnet, of which the PQ foundation (phases A, C, parts of D to F, J) is roughly a third. The first runnable result comes late, after phase L. Phases A to C and G can be reviewed in parallel with the state transition to shorten the path.
+1. **Size.** About 69,000 lines in 103 commits before the first devnet, of which the PQ foundation (phases A, C, parts of D to F, J) is roughly a third. The first runnable result comes late, after phase L. Phases A to C and G can be reviewed in parallel with the state transition to shorten the path.
 2. **Spec churn.** `dc-pq-yolo` is one commit on a research branch that changes daily. Every fixture names its commit, so a re-pin shows up as failing fixtures rather than silent drift. Re-read `git diff <old> <new> -- specs/_features/eip8453 specs/_features/pq` before each re-pin.
 3. **Port drift.** The port source follows an older PQ spec (section 3.3) and was written for other milestones. A port that compiles is not thereby correct: each is re-read against the spec, and the PQ-layer rules get their own fixtures (`operations`, `epoch`).
 4. **The finalized-checkpoint adapter** (section 5.5) is the largest integration risk. If the audit in H6 finds more than a handful of epoch-start assumptions, the fallback is to carry the finalized slot explicitly through the store.

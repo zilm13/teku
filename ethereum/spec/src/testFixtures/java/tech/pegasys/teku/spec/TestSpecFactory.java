@@ -52,6 +52,8 @@ public class TestSpecFactory {
       case FULU -> createMinimalFulu();
       case GLOAS -> createMinimalGloas();
       case HEZE -> createMinimalHeze();
+      // TODO: createMinimalPqdc() once Pqdc has a spec
+      case PQDC -> throw new UnsupportedOperationException("No Pqdc spec yet");
     };
   }
 
@@ -66,6 +68,8 @@ public class TestSpecFactory {
       case FULU -> createMainnetFulu();
       case GLOAS -> createMainnetGloas();
       case HEZE -> createMainnetHeze();
+      // TODO: createMainnetPqdc() once Pqdc has a spec
+      case PQDC -> throw new UnsupportedOperationException("No Pqdc spec yet");
     };
   }
 
