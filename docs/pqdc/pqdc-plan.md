@@ -877,11 +877,11 @@ Fork-independent. A1 to A5 are ports; A6 wraps the library where the port had it
   - pq-devnet-2's check values hold. For accounts 0 and 1 of ethereum-package's default mnemonic on chain 3151908, the seeds give the note's leanXMSS public keys through `Xmss.derivePublicKey` (about a second each) and the note's VRF roots through `VrfTree.derive`. The seeds came from ERC-8517 written over the JDK's own HMAC and PBKDF2, which also gives the ERC's five test cases.
   - `Xmss.derivePublicKey` gives the public key that ERC-8519's keystore vectors name for their leanXMSS seed.
 
-**A8 · Derive key seeds from a mnemonic** (~650)
+**A8 · Derive key seeds from a mnemonic** (done; 669 lines)
 - Spec: ERC-8517 at `c431c065`: the BIP-39 seed, the hardened HMAC-SHA512 tree under the master domain `Ethereum PQ seed`, the account seed at `m/5326/3600/<chain_id>/<role>/<account>`, and the two seeds expanded from it with HKDF over SHA-256.
 - Port: `Erc8517`, `Erc8517Seed` and their tests (#11848 on `origin/pq-devnet-2`), in `infrastructure/bls-keystore`.
-- Change: the two seeds come back as a pair of their own. The port's `PqKeyStoreSecrets` belongs to #11675's keystore, which is not ported. The helper that reads the account from an EIP-2334 signing-key path stays, for J3.
-- Tests: the ERC's five test cases, down to the master node; a seed outside 16 to 64 bytes, a chain ID outside `[1, 2^31)`, an unknown role and an account from 2^31 on are refused; whitespace around a mnemonic read from a file does not change the seed; the seeds do not print.
+- Change: the two seeds come back as a pair of their own, `PqValidatorSeeds`. The port's `PqKeyStoreSecrets` belongs to #11675's keystore, which is not ported. The helper that reads the account from an EIP-2334 signing-key path stays, for J3. The parser of an ERC-8517 account path is left out: only the ERC-8519 keystore reads one, and it comes with that keystore. The code was read against the ERC's text at `c431c065` and its five test cases compared value by value.
+- Tests: the ERC's five test cases, down to the master node; a seed outside 16 to 64 bytes, a chain ID outside `[1, 2^31)`, an unknown role and an account from 2^31 on are refused; whitespace around a mnemonic read from a file does not change the seed; the seeds do not print. 53 tests.
 
 **A9 · Verify signatures at any leaf** (~300)
 - Spec: `xmss_verify(pubkey, message, signature)`, `XMSSAggregateStatement(pubkeys, message)`, `utils/xmss.py` and `utils/stark.py` at `cfb6959e4` (3.3).
