@@ -144,8 +144,7 @@ public enum SpecMilestone {
       case FULU -> specConfig.toVersionFulu().map(SpecConfig::getFuluForkVersion);
       case GLOAS -> specConfig.toVersionGloas().map(SpecConfig::getGloasForkVersion);
       case HEZE -> specConfig.toVersionHeze().map(SpecConfig::getHezeForkVersion);
-      // No config carries Pqdc yet
-      case PQDC -> Optional.empty();
+      case PQDC -> specConfig.toVersionPqdc().map(SpecConfig::getPqdcForkVersion);
     };
   }
 
@@ -163,8 +162,7 @@ public enum SpecMilestone {
       case FULU -> specConfig.toVersionFulu().map(SpecConfig::getFuluForkEpoch);
       case GLOAS -> specConfig.toVersionGloas().map(SpecConfig::getGloasForkEpoch);
       case HEZE -> specConfig.toVersionHeze().map(SpecConfig::getHezeForkEpoch);
-      // No config carries Pqdc yet
-      case PQDC -> Optional.empty();
+      case PQDC -> specConfig.toVersionPqdc().map(SpecConfig::getPqdcForkEpoch);
     };
   }
 

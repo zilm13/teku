@@ -1,0 +1,38 @@
+# Gnosis preset - Pqdc
+
+# Misc
+# ---------------------------------------------------------------
+# 2**7 (= 128) validators
+PTC_SIZE_PQ: 128
+
+# XMSS
+# ---------------------------------------------------------------
+# 2**20 (= 1,048,576)
+MAX_STARK_PROOF_SIZE: 1048576
+
+# Max operations per block
+# ---------------------------------------------------------------
+# 2**4 (= 16)
+MAX_ATTESTATIONS_PQ: 16
+
+# Execution
+# ---------------------------------------------------------------
+# 2**6 (= 64)
+MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD: 64
+# 2**2 (= 4)
+MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD: 4
+# 2**19 (= 524,288)
+PREREGISTRATIONS_LIMIT: 524288
+# 2**13 (= 8,192) epochs
+PREREGISTRATION_EXPIRY_EPOCHS: 8192
+# 2**4 (= 16)
+MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD: 16
+# 2**10 (= 1,024)
+MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD: 1024
+# 2**10 (= 1,024)
+MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD: 1024
+
+# Type-specific SSZ bounds
+# ---------------------------------------------------------------
+# 198,392 bytes, ~194 KiB
+MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_PQ: 198392

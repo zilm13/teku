@@ -458,8 +458,9 @@ public class SpecMilestoneTest {
   }
 
   @Test
-  void pqdcHasNoForkUntilAConfigCarriesIt() {
-    assertThat(SpecMilestone.getForkVersion(PHASE0_SPEC_CONFIG, PQDC)).isEmpty();
-    assertThat(SpecMilestone.getForkEpoch(PHASE0_SPEC_CONFIG, PQDC)).isEmpty();
+  void pqdcForkIsReadFromTheConfig() {
+    assertThat(SpecMilestone.getForkVersion(PHASE0_SPEC_CONFIG, PQDC))
+        .contains(Bytes4.fromHexString("0xe1000001"));
+    assertThat(SpecMilestone.getForkEpoch(PHASE0_SPEC_CONFIG, PQDC)).contains(UInt64.MAX_VALUE);
   }
 }
