@@ -13,7 +13,9 @@
 
 package tech.pegasys.teku.spec.config.builder;
 
+import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
+import static tech.pegasys.teku.spec.config.SpecConfig.FAR_FUTURE_EPOCH;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -39,12 +41,33 @@ public class PqdcBuilder extends BaseForkBuilder
   private Integer maxSignedExecutionPayloadBidSizePq;
   private Integer aggregatorDelayBps;
   private Integer attestationSubnetCountPq;
+  private Integer pendingFinalityWindow;
+  private Integer deepFgSourceSlots;
+  private Integer slotsPerRound;
+  private Integer attestationCommitteesPerRound;
+  private Integer maxValidatorsPerAggregate;
+  private Integer headVoteCommitteeSize;
+  private Integer headVoteSeatsPerDynasty;
+  private Integer headVoteFastLockThreshold;
+  private Integer headVoteUnlockThreshold;
+  private Integer headVotePaymentTarget;
+  private Integer roundRewardFactor;
+  private Integer minRoundsToInactivityLeak;
+  private Integer ejectionInactivityScore;
+  private Integer maxHeadVotes;
+  private Integer maxAttesterSlashingSizeEip8453;
+  private Integer maxSignedAggregateAndProofSizeEip8453;
+  private Integer maxSignedHeadVoteAggregateAndProofSize;
 
   PqdcBuilder() {}
 
   @Override
   public SpecConfigAndParent<SpecConfigPqdc> build(
       final SpecConfigAndParent<SpecConfigHeze> specConfigAndParent) {
+    // An unscheduled Pqdc may have no presets at all
+    if (!getForkEpoch().equals(FAR_FUTURE_EPOCH)) {
+      checkPresetRules(specConfigAndParent.specConfig().getSlotsPerEpoch());
+    }
     return SpecConfigAndParent.of(
         new SpecConfigPqdcImpl(
             specConfigAndParent.specConfig(),
@@ -60,7 +83,24 @@ public class PqdcBuilder extends BaseForkBuilder
             maxBuilderPqRegistrationRequestsPerPayload,
             maxSignedExecutionPayloadBidSizePq,
             aggregatorDelayBps,
-            attestationSubnetCountPq),
+            attestationSubnetCountPq,
+            pendingFinalityWindow,
+            deepFgSourceSlots,
+            slotsPerRound,
+            attestationCommitteesPerRound,
+            maxValidatorsPerAggregate,
+            headVoteCommitteeSize,
+            headVoteSeatsPerDynasty,
+            headVoteFastLockThreshold,
+            headVoteUnlockThreshold,
+            headVotePaymentTarget,
+            roundRewardFactor,
+            minRoundsToInactivityLeak,
+            ejectionInactivityScore,
+            maxHeadVotes,
+            maxAttesterSlashingSizeEip8453,
+            maxSignedAggregateAndProofSizeEip8453,
+            maxSignedHeadVoteAggregateAndProofSize),
         specConfigAndParent);
   }
 
@@ -150,6 +190,129 @@ public class PqdcBuilder extends BaseForkBuilder
     return this;
   }
 
+  public PqdcBuilder pendingFinalityWindow(final Integer pendingFinalityWindow) {
+    checkNotNull(pendingFinalityWindow);
+    this.pendingFinalityWindow = pendingFinalityWindow;
+    return this;
+  }
+
+  public PqdcBuilder deepFgSourceSlots(final Integer deepFgSourceSlots) {
+    checkNotNull(deepFgSourceSlots);
+    this.deepFgSourceSlots = deepFgSourceSlots;
+    return this;
+  }
+
+  public PqdcBuilder slotsPerRound(final Integer slotsPerRound) {
+    checkNotNull(slotsPerRound);
+    this.slotsPerRound = slotsPerRound;
+    return this;
+  }
+
+  public PqdcBuilder attestationCommitteesPerRound(final Integer attestationCommitteesPerRound) {
+    checkNotNull(attestationCommitteesPerRound);
+    this.attestationCommitteesPerRound = attestationCommitteesPerRound;
+    return this;
+  }
+
+  public PqdcBuilder maxValidatorsPerAggregate(final Integer maxValidatorsPerAggregate) {
+    checkNotNull(maxValidatorsPerAggregate);
+    this.maxValidatorsPerAggregate = maxValidatorsPerAggregate;
+    return this;
+  }
+
+  public PqdcBuilder headVoteCommitteeSize(final Integer headVoteCommitteeSize) {
+    checkNotNull(headVoteCommitteeSize);
+    this.headVoteCommitteeSize = headVoteCommitteeSize;
+    return this;
+  }
+
+  public PqdcBuilder headVoteSeatsPerDynasty(final Integer headVoteSeatsPerDynasty) {
+    checkNotNull(headVoteSeatsPerDynasty);
+    this.headVoteSeatsPerDynasty = headVoteSeatsPerDynasty;
+    return this;
+  }
+
+  public PqdcBuilder headVoteFastLockThreshold(final Integer headVoteFastLockThreshold) {
+    checkNotNull(headVoteFastLockThreshold);
+    this.headVoteFastLockThreshold = headVoteFastLockThreshold;
+    return this;
+  }
+
+  public PqdcBuilder headVoteUnlockThreshold(final Integer headVoteUnlockThreshold) {
+    checkNotNull(headVoteUnlockThreshold);
+    this.headVoteUnlockThreshold = headVoteUnlockThreshold;
+    return this;
+  }
+
+  public PqdcBuilder headVotePaymentTarget(final Integer headVotePaymentTarget) {
+    checkNotNull(headVotePaymentTarget);
+    this.headVotePaymentTarget = headVotePaymentTarget;
+    return this;
+  }
+
+  public PqdcBuilder roundRewardFactor(final Integer roundRewardFactor) {
+    checkNotNull(roundRewardFactor);
+    this.roundRewardFactor = roundRewardFactor;
+    return this;
+  }
+
+  public PqdcBuilder minRoundsToInactivityLeak(final Integer minRoundsToInactivityLeak) {
+    checkNotNull(minRoundsToInactivityLeak);
+    this.minRoundsToInactivityLeak = minRoundsToInactivityLeak;
+    return this;
+  }
+
+  public PqdcBuilder ejectionInactivityScore(final Integer ejectionInactivityScore) {
+    checkNotNull(ejectionInactivityScore);
+    this.ejectionInactivityScore = ejectionInactivityScore;
+    return this;
+  }
+
+  public PqdcBuilder maxHeadVotes(final Integer maxHeadVotes) {
+    checkNotNull(maxHeadVotes);
+    this.maxHeadVotes = maxHeadVotes;
+    return this;
+  }
+
+  public PqdcBuilder maxAttesterSlashingSizeEip8453(final Integer maxAttesterSlashingSizeEip8453) {
+    checkNotNull(maxAttesterSlashingSizeEip8453);
+    this.maxAttesterSlashingSizeEip8453 = maxAttesterSlashingSizeEip8453;
+    return this;
+  }
+
+  public PqdcBuilder maxSignedAggregateAndProofSizeEip8453(
+      final Integer maxSignedAggregateAndProofSizeEip8453) {
+    checkNotNull(maxSignedAggregateAndProofSizeEip8453);
+    this.maxSignedAggregateAndProofSizeEip8453 = maxSignedAggregateAndProofSizeEip8453;
+    return this;
+  }
+
+  public PqdcBuilder maxSignedHeadVoteAggregateAndProofSize(
+      final Integer maxSignedHeadVoteAggregateAndProofSize) {
+    checkNotNull(maxSignedHeadVoteAggregateAndProofSize);
+    this.maxSignedHeadVoteAggregateAndProofSize = maxSignedHeadVoteAggregateAndProofSize;
+    return this;
+  }
+
+  // The rules EIP-8453 sets for its presets
+  private void checkPresetRules(final int slotsPerEpoch) {
+    checkArgument(
+        slotsPerRound > 0 && slotsPerEpoch % slotsPerRound == 0,
+        "SLOTS_PER_EPOCH must be a multiple of SLOTS_PER_ROUND");
+    checkArgument(
+        attestationCommitteesPerRound % slotsPerRound == 0,
+        "ATTESTATION_COMMITTEES_PER_ROUND must be a multiple of SLOTS_PER_ROUND");
+    checkArgument(
+        Integer.bitCount(headVoteCommitteeSize) == 1,
+        "HEAD_VOTE_COMMITTEE_SIZE must be a power of two");
+    checkArgument(
+        headVoteSeatsPerDynasty > 0
+            && headVoteCommitteeSize % headVoteSeatsPerDynasty == 0
+            && headVoteSeatsPerDynasty <= headVoteCommitteeSize / 2,
+        "HEAD_VOTE_SEATS_PER_DYNASTY must divide HEAD_VOTE_COMMITTEE_SIZE and be at most half of it");
+    checkArgument(pendingFinalityWindow >= 2, "PENDING_FINALITY_WINDOW must be at least 2");
+  }
+
   @Override
   public void validate() {
     defaultValuesIfRequired(this);
@@ -178,6 +341,23 @@ public class PqdcBuilder extends BaseForkBuilder
     constants.put("maxSignedExecutionPayloadBidSizePq", maxSignedExecutionPayloadBidSizePq);
     constants.put("aggregatorDelayBps", aggregatorDelayBps);
     constants.put("attestationSubnetCountPq", attestationSubnetCountPq);
+    constants.put("pendingFinalityWindow", pendingFinalityWindow);
+    constants.put("deepFgSourceSlots", deepFgSourceSlots);
+    constants.put("slotsPerRound", slotsPerRound);
+    constants.put("attestationCommitteesPerRound", attestationCommitteesPerRound);
+    constants.put("maxValidatorsPerAggregate", maxValidatorsPerAggregate);
+    constants.put("headVoteCommitteeSize", headVoteCommitteeSize);
+    constants.put("headVoteSeatsPerDynasty", headVoteSeatsPerDynasty);
+    constants.put("headVoteFastLockThreshold", headVoteFastLockThreshold);
+    constants.put("headVoteUnlockThreshold", headVoteUnlockThreshold);
+    constants.put("headVotePaymentTarget", headVotePaymentTarget);
+    constants.put("roundRewardFactor", roundRewardFactor);
+    constants.put("minRoundsToInactivityLeak", minRoundsToInactivityLeak);
+    constants.put("ejectionInactivityScore", ejectionInactivityScore);
+    constants.put("maxHeadVotes", maxHeadVotes);
+    constants.put("maxAttesterSlashingSizeEip8453", maxAttesterSlashingSizeEip8453);
+    constants.put("maxSignedAggregateAndProofSizeEip8453", maxSignedAggregateAndProofSizeEip8453);
+    constants.put("maxSignedHeadVoteAggregateAndProofSize", maxSignedHeadVoteAggregateAndProofSize);
     return constants;
   }
 

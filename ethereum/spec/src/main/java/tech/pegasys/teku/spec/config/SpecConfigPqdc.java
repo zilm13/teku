@@ -48,6 +48,44 @@ public interface SpecConfigPqdc extends SpecConfigHeze, NetworkingSpecConfigPqdc
 
   int getAggregatorDelayBps();
 
+  int getPendingFinalityWindow();
+
+  int getDeepFgSourceSlots();
+
+  int getSlotsPerRound();
+
+  int getAttestationCommitteesPerRound();
+
+  int getMaxValidatorsPerAggregate();
+
+  int getHeadVoteCommitteeSize();
+
+  int getHeadVoteSeatsPerDynasty();
+
+  int getHeadVoteFastLockThreshold();
+
+  int getHeadVoteUnlockThreshold();
+
+  int getHeadVotePaymentTarget();
+
+  int getRoundRewardFactor();
+
+  int getMinRoundsToInactivityLeak();
+
+  int getEjectionInactivityScore();
+
+  int getMaxHeadVotes();
+
+  // TIMEOUT_DELAY_SLOTS
+  default int getTimeoutDelaySlots() {
+    return getSlotsPerRound();
+  }
+
+  // AC_SNAPSHOT_CYCLE_LENGTH
+  default int getAcSnapshotCycleLength() {
+    return getHeadVoteCommitteeSize() / getHeadVoteSeatsPerDynasty();
+  }
+
   @Override
   default Optional<SpecConfigPqdc> toVersionPqdc() {
     return Optional.of(this);

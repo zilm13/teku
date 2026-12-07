@@ -32,6 +32,23 @@ public class SpecConfigPqdcImpl extends DelegatingSpecConfigHeze implements Spec
   private final int maxSignedExecutionPayloadBidSizePq;
   private final int aggregatorDelayBps;
   private final int attestationSubnetCountPq;
+  private final int pendingFinalityWindow;
+  private final int deepFgSourceSlots;
+  private final int slotsPerRound;
+  private final int attestationCommitteesPerRound;
+  private final int maxValidatorsPerAggregate;
+  private final int headVoteCommitteeSize;
+  private final int headVoteSeatsPerDynasty;
+  private final int headVoteFastLockThreshold;
+  private final int headVoteUnlockThreshold;
+  private final int headVotePaymentTarget;
+  private final int roundRewardFactor;
+  private final int minRoundsToInactivityLeak;
+  private final int ejectionInactivityScore;
+  private final int maxHeadVotes;
+  private final int maxAttesterSlashingSizeEip8453;
+  private final int maxSignedAggregateAndProofSizeEip8453;
+  private final int maxSignedHeadVoteAggregateAndProofSize;
 
   public SpecConfigPqdcImpl(
       final SpecConfigHeze specConfig,
@@ -47,7 +64,24 @@ public class SpecConfigPqdcImpl extends DelegatingSpecConfigHeze implements Spec
       final int maxBuilderPqRegistrationRequestsPerPayload,
       final int maxSignedExecutionPayloadBidSizePq,
       final int aggregatorDelayBps,
-      final int attestationSubnetCountPq) {
+      final int attestationSubnetCountPq,
+      final int pendingFinalityWindow,
+      final int deepFgSourceSlots,
+      final int slotsPerRound,
+      final int attestationCommitteesPerRound,
+      final int maxValidatorsPerAggregate,
+      final int headVoteCommitteeSize,
+      final int headVoteSeatsPerDynasty,
+      final int headVoteFastLockThreshold,
+      final int headVoteUnlockThreshold,
+      final int headVotePaymentTarget,
+      final int roundRewardFactor,
+      final int minRoundsToInactivityLeak,
+      final int ejectionInactivityScore,
+      final int maxHeadVotes,
+      final int maxAttesterSlashingSizeEip8453,
+      final int maxSignedAggregateAndProofSizeEip8453,
+      final int maxSignedHeadVoteAggregateAndProofSize) {
     super(specConfig);
     this.ptcSizePq = ptcSizePq;
     this.maxStarkProofSize = maxStarkProofSize;
@@ -64,6 +98,23 @@ public class SpecConfigPqdcImpl extends DelegatingSpecConfigHeze implements Spec
     this.maxSignedExecutionPayloadBidSizePq = maxSignedExecutionPayloadBidSizePq;
     this.aggregatorDelayBps = aggregatorDelayBps;
     this.attestationSubnetCountPq = attestationSubnetCountPq;
+    this.pendingFinalityWindow = pendingFinalityWindow;
+    this.deepFgSourceSlots = deepFgSourceSlots;
+    this.slotsPerRound = slotsPerRound;
+    this.attestationCommitteesPerRound = attestationCommitteesPerRound;
+    this.maxValidatorsPerAggregate = maxValidatorsPerAggregate;
+    this.headVoteCommitteeSize = headVoteCommitteeSize;
+    this.headVoteSeatsPerDynasty = headVoteSeatsPerDynasty;
+    this.headVoteFastLockThreshold = headVoteFastLockThreshold;
+    this.headVoteUnlockThreshold = headVoteUnlockThreshold;
+    this.headVotePaymentTarget = headVotePaymentTarget;
+    this.roundRewardFactor = roundRewardFactor;
+    this.minRoundsToInactivityLeak = minRoundsToInactivityLeak;
+    this.ejectionInactivityScore = ejectionInactivityScore;
+    this.maxHeadVotes = maxHeadVotes;
+    this.maxAttesterSlashingSizeEip8453 = maxAttesterSlashingSizeEip8453;
+    this.maxSignedAggregateAndProofSizeEip8453 = maxSignedAggregateAndProofSizeEip8453;
+    this.maxSignedHeadVoteAggregateAndProofSize = maxSignedHeadVoteAggregateAndProofSize;
   }
 
   @Override
@@ -137,6 +188,91 @@ public class SpecConfigPqdcImpl extends DelegatingSpecConfigHeze implements Spec
   }
 
   @Override
+  public int getPendingFinalityWindow() {
+    return pendingFinalityWindow;
+  }
+
+  @Override
+  public int getDeepFgSourceSlots() {
+    return deepFgSourceSlots;
+  }
+
+  @Override
+  public int getSlotsPerRound() {
+    return slotsPerRound;
+  }
+
+  @Override
+  public int getAttestationCommitteesPerRound() {
+    return attestationCommitteesPerRound;
+  }
+
+  @Override
+  public int getMaxValidatorsPerAggregate() {
+    return maxValidatorsPerAggregate;
+  }
+
+  @Override
+  public int getHeadVoteCommitteeSize() {
+    return headVoteCommitteeSize;
+  }
+
+  @Override
+  public int getHeadVoteSeatsPerDynasty() {
+    return headVoteSeatsPerDynasty;
+  }
+
+  @Override
+  public int getHeadVoteFastLockThreshold() {
+    return headVoteFastLockThreshold;
+  }
+
+  @Override
+  public int getHeadVoteUnlockThreshold() {
+    return headVoteUnlockThreshold;
+  }
+
+  @Override
+  public int getHeadVotePaymentTarget() {
+    return headVotePaymentTarget;
+  }
+
+  @Override
+  public int getRoundRewardFactor() {
+    return roundRewardFactor;
+  }
+
+  @Override
+  public int getMinRoundsToInactivityLeak() {
+    return minRoundsToInactivityLeak;
+  }
+
+  @Override
+  public int getEjectionInactivityScore() {
+    return ejectionInactivityScore;
+  }
+
+  @Override
+  public int getMaxHeadVotes() {
+    return maxHeadVotes;
+  }
+
+  @Override
+  public int getMaxAttesterSlashingSizeEip8453() {
+    return maxAttesterSlashingSizeEip8453;
+  }
+
+  @Override
+  public int getMaxSignedAggregateAndProofSizeEip8453() {
+    return maxSignedAggregateAndProofSizeEip8453;
+  }
+
+  @Override
+  public int getMaxSignedHeadVoteAggregateAndProofSize() {
+    return maxSignedHeadVoteAggregateAndProofSize;
+  }
+
+  @Override
   public Optional<SpecConfigPqdc> toVersionPqdc() {
     return Optional.of(this);
   }
@@ -166,7 +302,24 @@ public class SpecConfigPqdcImpl extends DelegatingSpecConfigHeze implements Spec
             == that.maxBuilderPqRegistrationRequestsPerPayload
         && maxSignedExecutionPayloadBidSizePq == that.maxSignedExecutionPayloadBidSizePq
         && aggregatorDelayBps == that.aggregatorDelayBps
-        && attestationSubnetCountPq == that.attestationSubnetCountPq;
+        && attestationSubnetCountPq == that.attestationSubnetCountPq
+        && pendingFinalityWindow == that.pendingFinalityWindow
+        && deepFgSourceSlots == that.deepFgSourceSlots
+        && slotsPerRound == that.slotsPerRound
+        && attestationCommitteesPerRound == that.attestationCommitteesPerRound
+        && maxValidatorsPerAggregate == that.maxValidatorsPerAggregate
+        && headVoteCommitteeSize == that.headVoteCommitteeSize
+        && headVoteSeatsPerDynasty == that.headVoteSeatsPerDynasty
+        && headVoteFastLockThreshold == that.headVoteFastLockThreshold
+        && headVoteUnlockThreshold == that.headVoteUnlockThreshold
+        && headVotePaymentTarget == that.headVotePaymentTarget
+        && roundRewardFactor == that.roundRewardFactor
+        && minRoundsToInactivityLeak == that.minRoundsToInactivityLeak
+        && ejectionInactivityScore == that.ejectionInactivityScore
+        && maxHeadVotes == that.maxHeadVotes
+        && maxAttesterSlashingSizeEip8453 == that.maxAttesterSlashingSizeEip8453
+        && maxSignedAggregateAndProofSizeEip8453 == that.maxSignedAggregateAndProofSizeEip8453
+        && maxSignedHeadVoteAggregateAndProofSize == that.maxSignedHeadVoteAggregateAndProofSize;
   }
 
   @Override
@@ -185,6 +338,23 @@ public class SpecConfigPqdcImpl extends DelegatingSpecConfigHeze implements Spec
         maxBuilderPqRegistrationRequestsPerPayload,
         maxSignedExecutionPayloadBidSizePq,
         aggregatorDelayBps,
-        attestationSubnetCountPq);
+        attestationSubnetCountPq,
+        pendingFinalityWindow,
+        deepFgSourceSlots,
+        slotsPerRound,
+        attestationCommitteesPerRound,
+        maxValidatorsPerAggregate,
+        headVoteCommitteeSize,
+        headVoteSeatsPerDynasty,
+        headVoteFastLockThreshold,
+        headVoteUnlockThreshold,
+        headVotePaymentTarget,
+        roundRewardFactor,
+        minRoundsToInactivityLeak,
+        ejectionInactivityScore,
+        maxHeadVotes,
+        maxAttesterSlashingSizeEip8453,
+        maxSignedAggregateAndProofSizeEip8453,
+        maxSignedHeadVoteAggregateAndProofSize);
   }
 }

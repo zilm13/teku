@@ -18,4 +18,10 @@ public interface NetworkingSpecConfigPqdc extends NetworkingSpecConfigHeze {
   int getMaxSignedExecutionPayloadBidSizePq();
 
   int getAttestationSubnetCountPq();
+
+  int getMaxAttesterSlashingSizeEip8453();
+
+  int getMaxSignedAggregateAndProofSizeEip8453();
+
+  int getMaxSignedHeadVoteAggregateAndProofSize();
 }

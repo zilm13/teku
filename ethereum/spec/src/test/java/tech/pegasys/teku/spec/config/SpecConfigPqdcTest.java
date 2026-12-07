@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static tech.pegasys.teku.spec.config.SpecConfig.FAR_FUTURE_EPOCH;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import tech.pegasys.teku.infrastructure.bytes.Bytes4;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.SpecMilestone;
+import tech.pegasys.teku.spec.config.builder.PqdcBuilder;
 import tech.pegasys.teku.spec.config.builder.SpecConfigBuilder;
 import tech.pegasys.teku.spec.logic.common.helpers.MiscHelpers;
 
@@ -42,6 +44,12 @@ class SpecConfigPqdcTest {
     assertThat(config.getPreregistrationsLimit()).isEqualTo(524288);
     assertThat(config.getPreregistrationExpiryEpochs()).isEqualTo(8192);
     assertValuesSharedByThePresets(config);
+    assertThat(eip8453PresetValues(config))
+        .containsExactly(
+            2, 1024, 8, 2048, 131072, 512, 1, 327, 277, 256, 16, 16, 65536, 8, 4194522, 1067742,
+            2107813);
+    assertThat(config.getTimeoutDelaySlots()).isEqualTo(8);
+    assertThat(config.getAcSnapshotCycleLength()).isEqualTo(512);
   }
 
   @Test
@@ -54,6 +62,11 @@ class SpecConfigPqdcTest {
     assertThat(config.getPreregistrationsLimit()).isEqualTo(64);
     assertThat(config.getPreregistrationExpiryEpochs()).isEqualTo(8);
     assertValuesSharedByThePresets(config);
+    assertThat(eip8453PresetValues(config))
+        .containsExactly(
+            2, 16, 4, 8, 512, 16, 1, 11, 9, 8, 32, 8, 65536, 8, 2105562, 1051167, 1084069);
+    assertThat(config.getTimeoutDelaySlots()).isEqualTo(4);
+    assertThat(config.getAcSnapshotCycleLength()).isEqualTo(16);
   }
 
   @Test
@@ -62,6 +75,51 @@ class SpecConfigPqdcTest {
     for (final String network : List.of("gnosis", "swift")) {
       assertThat(presetValues(load(network, __ -> {}))).describedAs(network).isEqualTo(mainnet);
     }
+    final List<Integer> mainnetEip8453 = eip8453PresetValues(load("mainnet", __ -> {}));
+    assertThat(eip8453PresetValues(load("gnosis", __ -> {}))).isEqualTo(mainnetEip8453);
+    // Swift has 4 slots in an epoch, so its rounds are 4 slots
+    final List<Integer> swiftEip8453 = new ArrayList<>(mainnetEip8453);
+    swiftEip8453.set(2, 4);
+    assertThat(eip8453PresetValues(load("swift", __ -> {}))).isEqualTo(swiftEip8453);
+  }
+
+  @Test
+  void slotsPerEpochMustBeAMultipleOfSlotsPerRound() {
+    assertPresetRefused(pqdc -> pqdc.slotsPerRound(3), "SLOTS_PER_EPOCH");
+    assertPresetRefused(pqdc -> pqdc.slotsPerRound(0), "SLOTS_PER_EPOCH");
+  }
+
+  @Test
+  void attestationCommitteesPerRoundMustBeAMultipleOfSlotsPerRound() {
+    assertPresetRefused(
+        pqdc -> pqdc.attestationCommitteesPerRound(6), "ATTESTATION_COMMITTEES_PER_ROUND");
+  }
+
+  @Test
+  void headVoteCommitteeSizeMustBeAPowerOfTwo() {
+    assertPresetRefused(pqdc -> pqdc.headVoteCommitteeSize(12), "HEAD_VOTE_COMMITTEE_SIZE");
+  }
+
+  @Test
+  void headVoteSeatsPerDynastyMustDivideTheCommitteeAndBeAtMostHalfOfIt() {
+    assertPresetRefused(pqdc -> pqdc.headVoteSeatsPerDynasty(0), "HEAD_VOTE_SEATS_PER_DYNASTY");
+    assertPresetRefused(pqdc -> pqdc.headVoteSeatsPerDynasty(3), "HEAD_VOTE_SEATS_PER_DYNASTY");
+    assertPresetRefused(pqdc -> pqdc.headVoteSeatsPerDynasty(16), "HEAD_VOTE_SEATS_PER_DYNASTY");
+    // Half of the committee is the most there can be
+    final SpecConfigPqdc config = loadScheduled(pqdc -> pqdc.headVoteSeatsPerDynasty(8));
+    assertThat(config.getAcSnapshotCycleLength()).isEqualTo(2);
+  }
+
+  @Test
+  void pendingFinalityWindowMustBeAtLeastTwo() {
+    assertPresetRefused(pqdc -> pqdc.pendingFinalityWindow(1), "PENDING_FINALITY_WINDOW");
+  }
+
+  @Test
+  void presetRulesAreNotCheckedWhilePqdcIsUnscheduled() {
+    final SpecConfigPqdc config =
+        load("minimal", builder -> builder.pqdcBuilder(pqdc -> pqdc.slotsPerRound(3)));
+    assertThat(config.getSlotsPerRound()).isEqualTo(3);
   }
 
   @Test
@@ -203,6 +261,39 @@ class SpecConfigPqdcTest {
         config.getMaxValidatorPqRegistrationRequestsPerPayload(),
         config.getMaxBuilderPqRegistrationRequestsPerPayload(),
         config.getMaxSignedExecutionPayloadBidSizePq());
+  }
+
+  private static List<Integer> eip8453PresetValues(final SpecConfigPqdc config) {
+    return List.of(
+        config.getPendingFinalityWindow(),
+        config.getDeepFgSourceSlots(),
+        config.getSlotsPerRound(),
+        config.getAttestationCommitteesPerRound(),
+        config.getMaxValidatorsPerAggregate(),
+        config.getHeadVoteCommitteeSize(),
+        config.getHeadVoteSeatsPerDynasty(),
+        config.getHeadVoteFastLockThreshold(),
+        config.getHeadVoteUnlockThreshold(),
+        config.getHeadVotePaymentTarget(),
+        config.getRoundRewardFactor(),
+        config.getMinRoundsToInactivityLeak(),
+        config.getEjectionInactivityScore(),
+        config.getMaxHeadVotes(),
+        config.getMaxAttesterSlashingSizeEip8453(),
+        config.getMaxSignedAggregateAndProofSizeEip8453(),
+        config.getMaxSignedHeadVoteAggregateAndProofSize());
+  }
+
+  private static void assertPresetRefused(
+      final Consumer<PqdcBuilder> modifier, final String namedInTheMessage) {
+    assertThatThrownBy(() -> loadScheduled(modifier))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining(namedInTheMessage);
+  }
+
+  // Minimal with Pqdc from genesis
+  private static SpecConfigPqdc loadScheduled(final Consumer<PqdcBuilder> modifier) {
+    return load("minimal", builder -> builder.eip8453ForkEpoch(UInt64.ZERO).pqdcBuilder(modifier));
   }
 
   private static SpecConfigPqdc load(
