@@ -484,6 +484,33 @@ class Eth2NetworkOptionsTest extends AbstractBeaconNodeCommandTest {
   }
 
   @Test
+  void shouldDefaultPreviousForksWhenPqdcSetToZero() {
+    final TekuConfiguration config =
+        getTekuConfigurationFromArguments(
+            "--Xnetwork-pqdc-fork-epoch", "0", "--ee-endpoint", "someEndpoint");
+    final Eth2NetworkConfiguration networkConfig = config.eth2NetworkConfiguration();
+    final Spec spec = networkConfig.getSpec();
+
+    for (final SpecMilestone milestone : SpecMilestone.getAllMilestonesFrom(SpecMilestone.ALTAIR)) {
+      assertThat(networkConfig.getForkEpoch(milestone))
+          .describedAs("%s", milestone)
+          .hasValue(UInt64.ZERO);
+    }
+    assertThat(spec.getForkSchedule().getSpecMilestoneAtEpoch(UInt64.ZERO))
+        .isEqualTo(SpecMilestone.PQDC);
+  }
+
+  @Test
+  void shouldLeaveThePqdcForkEpochUnsetWithoutItsOption() {
+    final Eth2NetworkConfiguration networkConfig =
+        getTekuConfigurationFromArguments().eth2NetworkConfiguration();
+
+    assertThat(networkConfig.getForkEpoch(SpecMilestone.PQDC)).isEmpty();
+    assertThat(networkConfig.getSpec().getForkSchedule().getHighestSupportedMilestone())
+        .isNotEqualTo(SpecMilestone.PQDC);
+  }
+
+  @Test
   void shouldHandleExplicitZeroForkEpochs() {
     final TekuConfiguration config =
         getTekuConfigurationFromArguments(

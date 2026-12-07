@@ -930,9 +930,10 @@ The enum constant cannot land on its own (found when B1 was built, 2026-12-03). 
 - Tests: `SpecVersionTest`; `PqdcSpecTest` (a config with only `EIP8453_FORK_EPOCH: 0` gives a schedule with Pqdc as the genesis milestone; an unscheduled Pqdc is not in the spec; the test factories; schemas and epoch processor are Heze's; the upgrade sets the fork version); `StateUpgradeTransitionTest` crosses Heze to Pqdc.
 - Not covered: the EIP-8365 deposit rule is not run again on Pqdc, only that the epoch processor is Heze's.
 
-**B5 · Add the network options** (~300)
-- Change: `Eth2NetworkConfiguration` and `Eth2NetworkOptions` (`--Xnetwork-pqdc-fork-epoch`, `--Xnetwork-pqdc-fork-version`). The rest of what this entry held (switch arms, all-milestones tests, REST fixtures) moved to B1. `TestFork` needs nothing: it names the forks that have reference tests, and Pqdc has none.
-- Tests: option parsing.
+**B5 · Add the network option** (done, ~80)
+- Change: `--Xnetwork-pqdc-fork-epoch` in `Eth2NetworkOptions` and `pqdcForkEpoch` in `Eth2NetworkConfiguration`, as Heze's. Set to 0, it sets every earlier fork without an option of its own to 0 too. The rest of what this entry held (switch arms, all-milestones tests, REST fixtures) moved to B1. `TestFork` needs nothing: it names the forks that have reference tests, and Pqdc has none.
+- Left out: `--Xnetwork-pqdc-fork-version`. No fork has a version option; the version comes from the config key `EIP8453_FORK_VERSION`, and a network that lacks that key lacks Pqdc's other configs as well (B2).
+- Tests: the option at 0 on mainnet gives a spec that starts at Pqdc with every fork epoch 0; without the option the epoch is unset.
 
 ### Phase C. Groundwork in shared types
 
