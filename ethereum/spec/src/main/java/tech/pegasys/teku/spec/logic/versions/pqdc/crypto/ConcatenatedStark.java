@@ -58,8 +58,7 @@ final class ConcatenatedStark implements StarkBackend {
         }
         final XmssSignature signature =
             XmssSignature.fromBytes(proof.slice(offset, SIGNATURE_SIZE));
-        if (!signatureVerifier.verify(
-            pubkey, statement.leafIndex(), statement.message(), signature)) {
+        if (!signatureVerifier.verify(pubkey, statement.message(), signature)) {
           return false;
         }
         offset += SIGNATURE_SIZE;

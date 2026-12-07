@@ -67,7 +67,7 @@ class XmssSigningKeyCacheTest {
       assertThat(loaded.getPublicKey()).isEqualTo(publicKey);
       final XmssSignature signature = loaded.sign(LEAF_IN_TREE_0, MESSAGE);
       assertThat(signature).isEqualTo(builtKey.sign(LEAF_IN_TREE_0, MESSAGE));
-      assertThat(Xmss.verify(publicKey, LEAF_IN_TREE_0, MESSAGE, signature)).isTrue();
+      assertThat(Xmss.verify(publicKey, MESSAGE, signature)).isTrue();
       assertThat(loaded.cacheToBytes()).isEqualTo(cache);
     }
   }

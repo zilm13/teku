@@ -53,12 +53,10 @@ public final class XmssSignature {
     return new XmssSignature(Bytes.wrap(new byte[XmssConstants.SIGNATURE_SIZE]));
   }
 
-  /** The spec's stub for inactive XMSS: the leaf index, then 0x11 bytes. It never verifies. */
-  public static XmssSignature stub(final UInt64 leafIndex) {
+  /** The spec's stub for inactive XMSS: all 0x11 bytes. It never verifies. */
+  public static XmssSignature stub() {
     final byte[] signature = new byte[XmssConstants.SIGNATURE_SIZE];
     Arrays.fill(signature, STUB_FILL);
-    final Bytes leaf = encodeLeafIndex(leafIndex);
-    System.arraycopy(leaf.toArrayUnsafe(), 0, signature, 0, XmssConstants.LEAF_INDEX_SIZE);
     return new XmssSignature(Bytes.wrap(signature));
   }
 
@@ -75,15 +73,6 @@ public final class XmssSignature {
 
   public Bytes toBytes() {
     return bytes;
-  }
-
-  static Bytes encodeLeafIndex(final UInt64 leafIndex) {
-    checkArgument(
-        leafIndex.isLessThanOrEqualTo(XmssConstants.MAX_LEAF_INDEX),
-        "XMSS leaf index %s is above %s",
-        leafIndex,
-        XmssConstants.MAX_LEAF_INDEX);
-    return Bytes.ofUnsignedInt(leafIndex.longValue(), ByteOrder.LITTLE_ENDIAN);
   }
 
   @Override

@@ -20,7 +20,6 @@ import java.util.List;
 import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 import org.junit.jupiter.api.Test;
-import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.logic.versions.pqdc.crypto.StarkBackend.ProvenStatements;
 import tech.pegasys.teku.spec.logic.versions.pqdc.crypto.StarkBackend.SignedStatement;
 import tech.pegasys.teku.xmss.XmssAggregator;
@@ -44,8 +43,8 @@ class LeanVmStarkTest {
 
   @Test
   void provesOneClaimForEachPublicKeyWithItsSignature() {
-    final XmssSignature signatureA = XmssSignature.stub(UInt64.valueOf(7));
-    final XmssSignature signatureB = XmssSignature.stub(UInt64.valueOf(8));
+    final XmssSignature signatureA = XmssSignature.stub();
+    final XmssSignature signatureB = XmssSignature.empty();
 
     final Bytes proof =
         stark.proveAggregates(
@@ -55,7 +54,6 @@ class LeanVmStarkTest {
                 new SignedStatement(statement(MESSAGE_2, KEY_A), List.of(signatureB))));
 
     assertThat(proof).isEqualTo(PROOF);
-    // The statement's leaf is not part of a claim
     assertThat(aggregator.proved)
         .containsExactly(
             new SignedClaim(new Claim(KEY_A, MESSAGE_1), signatureA),
@@ -103,7 +101,7 @@ class LeanVmStarkTest {
 
   private static XmssAggregateStatement statement(
       final Bytes32 message, final XmssPublicKey... keys) {
-    return new XmssAggregateStatement(List.of(keys), UInt64.valueOf(7), message);
+    return new XmssAggregateStatement(List.of(keys), message);
   }
 
   private static class RecordingAggregator implements XmssAggregator {

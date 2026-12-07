@@ -120,26 +120,11 @@ class StarkBackendCryptoTest {
                 "0xdfa35581106ae3abc761505505d812310179e850c4064130a448f15e56d65d67"));
   }
 
-  @Test
-  void onlyTheStandInChecksTheLeafOfAStatement() {
-    // The signatures were made at another leaf than the statement names
-    final XmssAggregateStatement otherLeaf =
-        new XmssAggregateStatement(statement1.pubkeys(), LEAF_1.plus(1), statement1.message());
-
-    assertThat(
-            STAND_IN.verifyAggregates(
-                List.of(otherLeaf), STAND_IN.proveAggregates(List.of(signed1))))
-        .isFalse();
-    assertThat(
-            leanVm.verifyAggregates(List.of(otherLeaf), leanVm.proveAggregates(List.of(signed1))))
-        .isTrue();
-  }
-
   private static SignedStatement sign(
       final List<XmssSigningKey> keys, final UInt64 leafIndex, final Bytes32 message) {
     return new SignedStatement(
         new XmssAggregateStatement(
-            keys.stream().map(XmssSigningKey::getPublicKey).toList(), leafIndex, message),
+            keys.stream().map(XmssSigningKey::getPublicKey).toList(), message),
         keys.stream().map(key -> key.sign(leafIndex, message)).toList());
   }
 }

@@ -566,6 +566,7 @@ Each is the default this plan assumes. Alternatives are listed where the choice 
 ### 5.1 One milestone
 
 - `SpecMilestone`: `…, GLOAS, HEZE, PQDC`.
+- **Heze is left alone** (decided 2026-12-05). Pqdc is built on top of master's Heze as it is; no commit of this plan changes Heze to follow the spec's. Where that makes Pqdc differ a little from the spec, the difference is accepted and noted in the entry that has it.
 - **Config:** `SpecConfigPqdc extends SpecConfigHeze`, following `SpecConfigHezeImpl` and `HezeBuilder`. Keys keep the spec's names; `EIP8453_FORK_VERSION` and `EIP8453_FORK_EPOCH` belong to the `PQDC` milestone. The PQ and EIP-7805 keys listed in 4.2 as unused go on the reader's ignore list. When Pqdc is scheduled, any earlier fork left in the far future is pulled to Pqdc's epoch, so the schedule stays in order and those forks are overshadowed.
 - **Presets:** one `pqdc.yaml` per preset (mainnet, minimal, gnosis, swift), holding the keys in use from the spec's `heze.yaml`, `pq.yaml` and `eip8453.yaml`.
 - **Schemas:** `SchemaDefinitionsPqdc extends SchemaDefinitionsHeze`. Heze adds only the inclusion-list schemas, so nothing in the state or block changes, and `toVersionHeze()` callers keep working.

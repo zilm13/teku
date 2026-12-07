@@ -21,7 +21,6 @@ import java.util.List;
 import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 import org.junit.jupiter.api.Test;
-import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.logic.versions.pqdc.crypto.StarkBackend.ProvenStatements;
 import tech.pegasys.teku.spec.logic.versions.pqdc.crypto.StarkBackend.SignedStatement;
 import tech.pegasys.teku.xmss.XmssConstants;
@@ -33,18 +32,18 @@ import tech.pegasys.teku.xmss.XmssSignatureVerifier;
 class StarkBackendTest {
 
   private final XmssAggregateStatement statement1 =
-      new XmssAggregateStatement(List.of(key(1), key(2)), UInt64.valueOf(5), message(0x0a));
+      new XmssAggregateStatement(List.of(key(1), key(2)), message(0x0a));
   private final XmssAggregateStatement statement2 =
-      new XmssAggregateStatement(List.of(key(3)), UInt64.valueOf(6), message(0x0b));
+      new XmssAggregateStatement(List.of(key(3)), message(0x0b));
   private final List<XmssAggregateStatement> statements = List.of(statement1, statement2);
 
   private final List<String> verified = new ArrayList<>();
 
   // Accepts a signature whose first byte is the last byte of the public key
   private final XmssSignatureVerifier signatureVerifier =
-      (publicKey, leafIndex, message, signature) -> {
+      (publicKey, message, signature) -> {
         final byte key = publicKey.toBytes().get(31);
-        verified.add(key + " at " + leafIndex + " signs " + message.get(31));
+        verified.add(key + " signs " + message.get(31));
         return signature.toBytes().get(0) == key;
       };
 
@@ -77,7 +76,7 @@ class StarkBackendTest {
   @Test
   void standInChecksEachSignatureAgainstItsStatement() {
     assertThat(standIn.verifyAggregates(statements, proofOf(1, 2, 3))).isTrue();
-    assertThat(verified).containsExactly("1 at 5 signs 10", "2 at 5 signs 10", "3 at 6 signs 11");
+    assertThat(verified).containsExactly("1 signs 10", "2 signs 10", "3 signs 11");
   }
 
   @Test

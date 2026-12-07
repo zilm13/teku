@@ -118,11 +118,7 @@ class XmssEthLibVectorsTest {
     }
     final XmssSignature xmssSignature = XmssSignature.fromBytes(signature);
     assertThat(
-            Xmss.verify(
-                XmssPublicKey.fromBytes(publicKey),
-                xmssSignature.getLeafIndex(),
-                Bytes32.wrap(message),
-                xmssSignature))
+            Xmss.verify(XmssPublicKey.fromBytes(publicKey), Bytes32.wrap(message), xmssSignature))
         .isEqualTo(output.asBoolean());
   }
 

@@ -65,45 +65,38 @@ class XmssTest {
     assertThat(signingKey.getPublicKey()).isEqualTo(publicKey);
     assertThat(signingKey.sign(leafIndex, message)).isEqualTo(signature);
     assertThat(signature.getLeafIndex()).isEqualTo(leafIndex);
-    assertThat(Xmss.verify(publicKey, leafIndex, message, signature)).isTrue();
-  }
-
-  @Test
-  void shouldRejectSignatureAtUnexpectedLeafIndex() {
-    // The signature is valid, but carries a different leaf from the one the caller expects
-    assertThat(Xmss.verify(publicKey, leafIndex.plus(1), message, signature)).isFalse();
+    assertThat(Xmss.verify(publicKey, message, signature)).isTrue();
   }
 
   @Test
   void shouldRejectWrongMessage() {
     final Bytes32 otherMessage = Bytes32.wrap(message.not());
-    assertThat(Xmss.verify(publicKey, leafIndex, otherMessage, signature)).isFalse();
+    assertThat(Xmss.verify(publicKey, otherMessage, signature)).isFalse();
   }
 
   @Test
   void shouldRejectAnotherPublicKey() {
     final XmssPublicKey otherPublicKey = XmssPublicKey.fromBytes(publicKey.toBytes().not());
-    assertThat(Xmss.verify(otherPublicKey, leafIndex, message, signature)).isFalse();
+    assertThat(Xmss.verify(otherPublicKey, message, signature)).isFalse();
   }
 
   @Test
   void shouldRejectStubAndEmptySignatures() {
-    assertThat(Xmss.verify(publicKey, leafIndex, message, XmssSignature.stub(leafIndex))).isFalse();
-    assertThat(Xmss.verify(publicKey, UInt64.ZERO, message, XmssSignature.empty())).isFalse();
+    assertThat(Xmss.verify(publicKey, message, XmssSignature.stub())).isFalse();
+    assertThat(Xmss.verify(publicKey, message, XmssSignature.empty())).isFalse();
   }
 
   @Test
   void leanXmssVerifierShouldVerify() {
     final XmssSignatureVerifier verifier = XmssSignatureVerifier.LEAN_XMSS;
-    assertThat(verifier.verify(publicKey, leafIndex, message, signature)).isTrue();
-    assertThat(verifier.verify(publicKey, leafIndex.plus(1), message, signature)).isFalse();
+    assertThat(verifier.verify(publicKey, message, signature)).isTrue();
+    assertThat(verifier.verify(publicKey, Bytes32.wrap(message.not()), signature)).isFalse();
   }
 
   @Test
   void noopVerifierShouldAcceptAnything() {
     final XmssSignatureVerifier verifier = XmssSignatureVerifier.NOOP;
-    assertThat(verifier.verify(publicKey, leafIndex.plus(1), message, XmssSignature.empty()))
-        .isTrue();
+    assertThat(verifier.verify(publicKey, message, XmssSignature.empty())).isTrue();
   }
 
   @Test
@@ -112,7 +105,7 @@ class XmssTest {
     signingKey.prepare(otherLeaf);
     final XmssSignature otherSignature = signingKey.sign(otherLeaf, message);
     assertThat(otherSignature.getLeafIndex()).isEqualTo(otherLeaf);
-    assertThat(Xmss.verify(publicKey, otherLeaf, message, otherSignature)).isTrue();
+    assertThat(Xmss.verify(publicKey, message, otherSignature)).isTrue();
   }
 
   @Test
@@ -137,7 +130,7 @@ class XmssTest {
         .hasSize(4)
         .allSatisfy(signatures -> assertThat(signatures).isEqualTo(expected));
     final XmssSignature signatureInSecondTree = signingKey.sign(leafInSecondTree, message);
-    assertThat(Xmss.verify(publicKey, leafInSecondTree, message, signatureInSecondTree)).isTrue();
+    assertThat(Xmss.verify(publicKey, message, signatureInSecondTree)).isTrue();
   }
 
   @Test

@@ -15,11 +15,7 @@ package tech.pegasys.teku.spec.logic.versions.pqdc.crypto;
 
 import java.util.List;
 import org.apache.tuweni.bytes.Bytes32;
-import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.xmss.XmssPublicKey;
 
-/**
- * The spec's XMSSAggregateStatement: each public key signed {@code message} at {@code leafIndex}.
- */
-public record XmssAggregateStatement(
-    List<XmssPublicKey> pubkeys, UInt64 leafIndex, Bytes32 message) {}
+/** The spec's XMSSAggregateStatement: each public key signed {@code message}. */
+public record XmssAggregateStatement(List<XmssPublicKey> pubkeys, Bytes32 message) {}

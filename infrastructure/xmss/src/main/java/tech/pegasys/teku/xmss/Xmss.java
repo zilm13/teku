@@ -18,7 +18,6 @@ import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 import org.ethereum.leanpq.LeanPq;
 import org.ethereum.leanpq.LeanPqException;
-import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 
 /** leanXMSS signing and verification, backed by leanVM through the lean-pq bindings. */
 public final class Xmss {
@@ -47,16 +46,9 @@ public final class Xmss {
     }
   }
 
-  /** The spec's xmss_verify: the signature must be made at {@code leafIndex} and verify. */
+  /** The spec's xmss_verify: {@code signature} verifies at the leaf it carries, whichever it is. */
   public static boolean verify(
-      final XmssPublicKey publicKey,
-      final UInt64 leafIndex,
-      final Bytes32 message,
-      final XmssSignature signature) {
-    // leanVM verifies at the leaf the signature names, whichever the caller expects
-    if (!signature.getLeafIndex().equals(leafIndex)) {
-      return false;
-    }
+      final XmssPublicKey publicKey, final Bytes32 message, final XmssSignature signature) {
     try {
       return LeanPq.xmssVerify(
           publicKey.toBytes().toArrayUnsafe(),

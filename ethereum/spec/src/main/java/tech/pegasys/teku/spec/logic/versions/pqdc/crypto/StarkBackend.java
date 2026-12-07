@@ -65,7 +65,7 @@ public interface StarkBackend {
 
   /**
    * stark_verify_aggregates: whether {@code proof} proves, for each public key of each statement, a
-   * signature of the statement's message. Only the stand-in checks the leaf it was made at.
+   * signature of the statement's message, at whichever leaf.
    */
   boolean verifyAggregates(List<XmssAggregateStatement> statements, Bytes proof);
 
