@@ -19,7 +19,7 @@ import java.util.Objects;
 import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 
-/** A leanXMSS public key: the top tree's root (16 bytes) then the public parameter (16 bytes). */
+/** A leanXMSS public key: the tree's root (16 bytes) then the public parameter (16 bytes). */
 public final class XmssPublicKey {
 
   private final Bytes32 bytes;

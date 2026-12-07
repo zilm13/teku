@@ -19,7 +19,7 @@ import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 public final class XmssConstants {
 
   public static final int PUBLIC_KEY_SIZE = 32;
-  public static final int SIGNATURE_SIZE = 2404;
+  public static final int SIGNATURE_SIZE = 1556;
   public static final int SEED_SIZE = 32;
 
   // A signature starts with its leaf index, a little-endian uint32

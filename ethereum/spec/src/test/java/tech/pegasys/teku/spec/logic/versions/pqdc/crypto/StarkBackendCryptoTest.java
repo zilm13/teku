@@ -36,6 +36,8 @@ class StarkBackendCryptoTest {
 
   private static final UInt64 LEAF_1 = UInt64.valueOf(3);
   private static final UInt64 LEAF_2 = UInt64.valueOf(4);
+  // The spec's test keys are built over their first 1,024 leaves
+  private static final UInt64 TEST_KEY_LAST_LEAF = UInt64.valueOf(1023);
 
   private static final StarkBackend STAND_IN =
       StarkBackend.concatenated(XmssSignatureVerifier.LEAN_XMSS);
@@ -54,7 +56,7 @@ class StarkBackendCryptoTest {
         Stream.of("01", "02")
             .parallel()
             .map(seed -> XmssSecretKey.fromBytes(Bytes32.fromHexString("0x" + seed.repeat(32))))
-            .map(Xmss::loadSigningKey)
+            .map(key -> Xmss.loadSigningKey(key, UInt64.ZERO, TEST_KEY_LAST_LEAF))
             .toList();
     try {
       signed1 = sign(keys, LEAF_1, Bytes32.fromHexString("0x" + "ab".repeat(32)));
@@ -117,7 +119,7 @@ class StarkBackendCryptoTest {
     assertThat(Hash.sha256(STAND_IN.proveAggregates(List.of(signed1, signed2))))
         .isEqualTo(
             Bytes32.fromHexString(
-                "0xdfa35581106ae3abc761505505d812310179e850c4064130a448f15e56d65d67"));
+                "0x04a956c1d7164cdc6f1111d9a8d5e50cf9aa55c17304c911b17477d0ffa0e013"));
   }
 
   private static SignedStatement sign(

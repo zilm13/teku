@@ -34,7 +34,7 @@ class LeanVmAggregatorTest {
   private static final Bytes32 MESSAGE = Bytes32.fromHexString("0x" + "ab".repeat(32));
   private static final Bytes32 OTHER_MESSAGE = Bytes32.fromHexString("0x" + "cd".repeat(32));
 
-  // Made once: loading a key takes about a second
+  // Made once
   private static LeanVmAggregator leanVm;
   private static List<SignedClaim> signedMessage;
   private static List<SignedClaim> signedOtherMessage;
@@ -49,7 +49,7 @@ class LeanVmAggregatorTest {
         Stream.of("01", "02")
             .parallel()
             .map(seed -> XmssSecretKey.fromBytes(Bytes32.fromHexString("0x" + seed.repeat(32))))
-            .map(Xmss::loadSigningKey)
+            .map(key -> Xmss.loadSigningKey(key, UInt64.ZERO, UInt64.valueOf(63)))
             .toList();
     try {
       signedMessage = keys.stream().map(key -> sign(key, 0, MESSAGE)).toList();
@@ -207,7 +207,7 @@ class LeanVmAggregatorTest {
   @Test
   void protocolVersionIsTheOneTheNetworkRuns() {
     // Nodes on another version reject these proofs, so a change here is a network upgrade
-    assertThat(LeanVmAggregator.protocolVersion()).isEqualTo(1);
+    assertThat(LeanVmAggregator.protocolVersion()).isEqualTo(5);
   }
 
   private static SignedClaim sign(

@@ -32,8 +32,6 @@ import tech.pegasys.teku.infrastructure.unsigned.UInt64;
  */
 public final class VrfTree implements AutoCloseable {
 
-  private static final long SLOTS = 1L << Vrf.TREE_DEPTH;
-
   private final VrfKey key;
   private final Bytes32 root;
 
@@ -46,12 +44,12 @@ public final class VrfTree implements AutoCloseable {
    * The tree of the spec's compute_vrf_root. Anyone who learns {@code seed} can make its proofs.
    */
   public static VrfTree derive(final Bytes32 seed) {
-    return derive(seed, 0, SLOTS);
+    return new VrfTree(VrfKey.fromSeed(seed.toArray()));
   }
 
   // A tree with leaves for some of the slots only. Its root is not compute_vrf_root's
   static VrfTree derive(final Bytes32 seed, final long firstSlot, final long endSlot) {
-    return new VrfTree(VrfKey.fromSeed(seed.toArray(), firstSlot, endSlot));
+    return new VrfTree(VrfKey.fromSeedPruned(seed.toArray(), firstSlot, endSlot));
   }
 
   /**

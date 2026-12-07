@@ -30,29 +30,35 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 
-/** Covers {@link Xmss} with the consensus-specs known answer (see {@code ethlib/README.md}). */
+/**
+ * Covers {@link Xmss} with two known answers. {@code xmss_kat.json} is copied from consensus-specs
+ * ({@code tests/core/pyspec/eth_consensus_specs/utils/}, CC0-1.0); the spec only verifies it, and
+ * so does this test. {@code xmss_pruned_kat.json} is a key as the spec's test helpers build it,
+ * written by {@code gen_xmss_pruned_kat.py}.
+ */
 class XmssTest {
 
   private static XmssSecretKey secretKey;
   private static XmssPublicKey publicKey;
+  private static UInt64 firstLeaf;
+  private static UInt64 lastLeaf;
   private static UInt64 leafIndex;
   private static Bytes32 message;
   private static XmssSignature signature;
-  // Shared by the tests: loading it builds the top tree
+  // Shared by the tests
   private static XmssSigningKey signingKey;
 
   @BeforeAll
   static void loadKnownAnswer() throws Exception {
-    final JsonNode kat;
-    try (InputStream in = XmssTest.class.getResourceAsStream("xmss_kat.json")) {
-      kat = new ObjectMapper().readTree(in);
-    }
+    final JsonNode kat = readJson("xmss_pruned_kat.json");
     secretKey = XmssSecretKey.fromBytes(Bytes.fromHexString(kat.get("seed").asText()));
     publicKey = XmssPublicKey.fromHexString(kat.get("pubkey").asText());
+    firstLeaf = UInt64.valueOf(kat.get("first_leaf_index").asLong());
+    lastLeaf = UInt64.valueOf(kat.get("last_leaf_index").asLong());
     leafIndex = UInt64.valueOf(kat.get("leaf_index").asLong());
     message = Bytes32.fromHexString(kat.get("message").asText());
     signature = XmssSignature.fromHexString(kat.get("signature").asText());
-    signingKey = Xmss.loadSigningKey(secretKey);
+    signingKey = Xmss.loadSigningKey(secretKey, firstLeaf, lastLeaf);
   }
 
   @AfterAll
@@ -61,8 +67,22 @@ class XmssTest {
   }
 
   @Test
-  void shouldMatchSpecKnownAnswer() {
+  void shouldVerifySpecKnownAnswer() throws Exception {
+    final JsonNode kat = readJson("xmss_kat.json");
+    final XmssPublicKey specPublicKey = XmssPublicKey.fromHexString(kat.get("pubkey").asText());
+    final Bytes32 specMessage = Bytes32.fromHexString(kat.get("message").asText());
+    final XmssSignature specSignature = XmssSignature.fromHexString(kat.get("signature").asText());
+
+    assertThat(specSignature.getLeafIndex())
+        .isEqualTo(UInt64.valueOf(kat.get("leaf_index").asLong()));
+    assertThat(Xmss.verify(specPublicKey, specMessage, specSignature)).isTrue();
+    assertThat(Xmss.verify(specPublicKey, Bytes32.ZERO, specSignature)).isFalse();
+  }
+
+  @Test
+  void shouldBuildAndSignAsTheSpecTestKeys() {
     assertThat(signingKey.getPublicKey()).isEqualTo(publicKey);
+    assertThat(Xmss.derivePublicKey(secretKey, firstLeaf, lastLeaf)).isEqualTo(publicKey);
     assertThat(signingKey.sign(leafIndex, message)).isEqualTo(signature);
     assertThat(signature.getLeafIndex()).isEqualTo(leafIndex);
     assertThat(Xmss.verify(publicKey, message, signature)).isTrue();
@@ -100,24 +120,46 @@ class XmssTest {
   }
 
   @Test
-  void shouldSignAndVerifyAtAnotherLeaf() {
-    final UInt64 otherLeaf = UInt64.valueOf(42);
-    signingKey.prepare(otherLeaf);
-    final XmssSignature otherSignature = signingKey.sign(otherLeaf, message);
-    assertThat(otherSignature.getLeafIndex()).isEqualTo(otherLeaf);
-    assertThat(Xmss.verify(publicKey, message, otherSignature)).isTrue();
+  void shouldSignAtBothEndsOfItsLeaves() {
+    assertThat(signingKey.getFirstLeafIndex()).isEqualTo(firstLeaf);
+    assertThat(signingKey.getLastLeafIndex()).isEqualTo(lastLeaf);
+    for (final UInt64 leaf : List.of(firstLeaf, lastLeaf)) {
+      final XmssSignature signed = signingKey.sign(leaf, message);
+      assertThat(signed.getLeafIndex()).isEqualTo(leaf);
+      assertThat(Xmss.verify(publicKey, message, signed)).isTrue();
+    }
+  }
+
+  @Test
+  void shouldRefuseALeafOutsideItsLeaves() {
+    final UInt64 first = UInt64.valueOf(100);
+    final UInt64 last = UInt64.valueOf(131);
+    try (XmssSigningKey key = Xmss.loadSigningKey(secretKey, first, last)) {
+      assertThat(Xmss.verify(key.getPublicKey(), message, key.sign(first, message))).isTrue();
+      assertThat(Xmss.verify(key.getPublicKey(), message, key.sign(last, message))).isTrue();
+      assertThatThrownBy(() -> key.sign(first.minus(1), message))
+          .isInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> key.sign(last.plus(1), message))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+  }
+
+  @Test
+  void publicKeyDependsOnTheLeavesTheKeyIsBuiltOver() {
+    // Why a validator's range is fixed before its key is registered
+    try (XmssSigningKey shorter = Xmss.loadSigningKey(secretKey, firstLeaf, lastLeaf.minus(1))) {
+      assertThat(shorter.getPublicKey()).isNotEqualTo(publicKey);
+      assertThat(Xmss.verify(publicKey, message, shorter.sign(leafIndex, message))).isFalse();
+    }
   }
 
   @Test
   void shouldSignTheSameFromSeveralThreads() throws Exception {
     final List<UInt64> leaves = List.of(UInt64.valueOf(7), UInt64.valueOf(8), UInt64.valueOf(9));
     final List<XmssSignature> expected = signAt(leaves);
-    final UInt64 leafInSecondTree = XmssSigningKey.firstLeafOfBottomTree(1);
 
     final Queue<List<XmssSignature>> signed = new ConcurrentLinkedQueue<>();
     final List<Thread> threads = new ArrayList<>();
-    // Builds the second bottom tree while the others sign in the first
-    threads.add(new Thread(() -> signingKey.prepare(leafInSecondTree)));
     for (int i = 0; i < 4; i++) {
       threads.add(new Thread(() -> signed.add(signAt(leaves))));
     }
@@ -129,20 +171,6 @@ class XmssTest {
     assertThat(signed)
         .hasSize(4)
         .allSatisfy(signatures -> assertThat(signatures).isEqualTo(expected));
-    final XmssSignature signatureInSecondTree = signingKey.sign(leafInSecondTree, message);
-    assertThat(Xmss.verify(publicKey, message, signatureInSecondTree)).isTrue();
-  }
-
-  @Test
-  void shouldGroupLeavesIntoBottomTreesOf65536() {
-    assertThat(XmssSigningKey.bottomTreeOf(UInt64.ZERO)).isZero();
-    assertThat(XmssSigningKey.bottomTreeOf(UInt64.valueOf(65535))).isZero();
-    assertThat(XmssSigningKey.bottomTreeOf(UInt64.valueOf(65536))).isEqualTo(1);
-    assertThat(XmssSigningKey.bottomTreeOf(XmssConstants.MAX_LEAF_INDEX)).isEqualTo(65535);
-    assertThat(XmssSigningKey.firstLeafOfBottomTree(0)).isEqualTo(UInt64.ZERO);
-    assertThat(XmssSigningKey.firstLeafOfBottomTree(1)).isEqualTo(UInt64.valueOf(65536));
-    assertThat(XmssSigningKey.firstLeafOfBottomTree(65535))
-        .isEqualTo(XmssConstants.MAX_LEAF_INDEX.minus(65535));
   }
 
   @Test
@@ -150,21 +178,32 @@ class XmssTest {
     final UInt64 tooHigh = XmssConstants.MAX_LEAF_INDEX.plus(1);
     assertThatThrownBy(() -> signingKey.sign(tooHigh, message))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> signingKey.prepare(tooHigh))
+    assertThatThrownBy(() -> Xmss.loadSigningKey(secretKey, firstLeaf, tooHigh))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> signingKey.sign(UInt64.MAX_VALUE, message))
+    assertThatThrownBy(() -> Xmss.loadSigningKey(secretKey, UInt64.MAX_VALUE, UInt64.MAX_VALUE))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void shouldRejectLeavesInTheWrongOrder() {
+    assertThatThrownBy(() -> Xmss.loadSigningKey(secretKey, lastLeaf, firstLeaf))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
   void shouldRefuseToSignOnceClosed() {
-    final XmssSigningKey key = Xmss.loadSigningKey(secretKey);
+    final XmssSigningKey key = Xmss.loadSigningKey(secretKey, firstLeaf, UInt64.valueOf(15));
     key.close();
     assertThatThrownBy(() -> key.sign(leafIndex, message))
         .isInstanceOf(IllegalStateException.class);
-    assertThatThrownBy(() -> key.prepare(leafIndex)).isInstanceOf(IllegalStateException.class);
     // Closing again is harmless
     key.close();
+  }
+
+  private static JsonNode readJson(final String resource) throws Exception {
+    try (InputStream in = XmssTest.class.getResourceAsStream(resource)) {
+      return new ObjectMapper().readTree(in);
+    }
   }
 
   private static List<XmssSignature> signAt(final List<UInt64> leaves) {
