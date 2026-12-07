@@ -80,7 +80,7 @@ class Eth2GossipTopicFilterTest {
                 List.of(new BlobScheduleEntry(bpoFork.epoch(), bpoFork.maxBlobsPerBlock())));
     spec =
         switch (nextSpecMilestone) {
-          // TODO: handle Pqdc once it has a spec
+          // TODO: handle Pqdc once it runs its own logic
           case PHASE0, ALTAIR, BELLATRIX, CAPELLA, PQDC ->
               throw new IllegalArgumentException(nextSpecMilestone + " is a unsupported milestone");
           case DENEB -> TestSpecFactory.createMinimalWithDenebForkEpoch(nextMilestoneForkEpoch);

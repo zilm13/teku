@@ -28,6 +28,7 @@ import tech.pegasys.teku.spec.config.SpecConfigFulu;
 import tech.pegasys.teku.spec.config.SpecConfigGloas;
 import tech.pegasys.teku.spec.config.SpecConfigHeze;
 import tech.pegasys.teku.spec.config.SpecConfigLoader;
+import tech.pegasys.teku.spec.config.SpecConfigPqdc;
 import tech.pegasys.teku.spec.networks.Eth2Network;
 import tech.pegasys.teku.spec.schemas.registry.SchemaRegistryBuilder;
 
@@ -109,12 +110,11 @@ class SpecVersionTest {
             SpecVersion.create(SpecMilestone.HEZE, minimalConfig, SchemaRegistryBuilder.create());
       }
       case PQDC -> {
-        // No config carries Pqdc yet
-        assertThat(
-                SpecVersion.create(
-                    SpecMilestone.PQDC, minimalConfig, SchemaRegistryBuilder.create()))
-            .isEmpty();
-        return;
+        expectedVersion =
+            SpecVersion.createPqdc(
+                SpecConfigPqdc.required(minimalConfig), SchemaRegistryBuilder.create());
+        actualVersion =
+            SpecVersion.create(SpecMilestone.PQDC, minimalConfig, SchemaRegistryBuilder.create());
       }
     }
 

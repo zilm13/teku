@@ -25,6 +25,7 @@ import tech.pegasys.teku.spec.config.SpecConfigElectra;
 import tech.pegasys.teku.spec.config.SpecConfigFulu;
 import tech.pegasys.teku.spec.config.SpecConfigGloas;
 import tech.pegasys.teku.spec.config.SpecConfigHeze;
+import tech.pegasys.teku.spec.config.SpecConfigPqdc;
 import tech.pegasys.teku.spec.logic.DelegatingSpecLogic;
 import tech.pegasys.teku.spec.logic.SpecLogic;
 import tech.pegasys.teku.spec.logic.versions.altair.SpecLogicAltair;
@@ -36,6 +37,7 @@ import tech.pegasys.teku.spec.logic.versions.fulu.SpecLogicFulu;
 import tech.pegasys.teku.spec.logic.versions.gloas.SpecLogicGloas;
 import tech.pegasys.teku.spec.logic.versions.heze.SpecLogicHeze;
 import tech.pegasys.teku.spec.logic.versions.phase0.SpecLogicPhase0;
+import tech.pegasys.teku.spec.logic.versions.pqdc.SpecLogicPqdc;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitions;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitionsAltair;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitionsBellatrix;
@@ -46,6 +48,7 @@ import tech.pegasys.teku.spec.schemas.SchemaDefinitionsFulu;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitionsGloas;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitionsHeze;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitionsPhase0;
+import tech.pegasys.teku.spec.schemas.SchemaDefinitionsPqdc;
 import tech.pegasys.teku.spec.schemas.registry.SchemaRegistry;
 import tech.pegasys.teku.spec.schemas.registry.SchemaRegistryBuilder;
 
@@ -90,8 +93,8 @@ public class SpecVersion extends DelegatingSpecLogic {
           specConfig.toVersionGloas().map(config -> createGloas(config, schemaRegistryBuilder));
       case HEZE ->
           specConfig.toVersionHeze().map(config -> createHeze(config, schemaRegistryBuilder));
-      // No config carries Pqdc yet
-      case PQDC -> Optional.empty();
+      case PQDC ->
+          specConfig.toVersionPqdc().map(config -> createPqdc(config, schemaRegistryBuilder));
     };
   }
 
@@ -184,6 +187,16 @@ public class SpecVersion extends DelegatingSpecLogic {
     final SpecLogicHeze specLogic =
         SpecLogicHeze.create(specConfig, schemaDefinitions, SYSTEM_TIME_PROVIDER);
     return new SpecVersion(SpecMilestone.HEZE, specConfig, schemaDefinitions, specLogic);
+  }
+
+  static SpecVersion createPqdc(
+      final SpecConfigPqdc specConfig, final SchemaRegistryBuilder schemaRegistryBuilder) {
+    final SchemaRegistry schemaRegistry =
+        schemaRegistryBuilder.build(SpecMilestone.PQDC, specConfig);
+    final SchemaDefinitionsPqdc schemaDefinitions = new SchemaDefinitionsPqdc(schemaRegistry);
+    final SpecLogicPqdc specLogic =
+        SpecLogicPqdc.create(specConfig, schemaDefinitions, SYSTEM_TIME_PROVIDER);
+    return new SpecVersion(SpecMilestone.PQDC, specConfig, schemaDefinitions, specLogic);
   }
 
   public SpecMilestone getMilestone() {

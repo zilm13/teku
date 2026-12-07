@@ -52,7 +52,7 @@ public class TestSpecInvocationContextProvider implements TestTemplateInvocation
     final Set<Eth2Network> networks;
 
     if (testSpecContext.allMilestones()) {
-      // TODO: back to SpecMilestone.values() once Pqdc has a spec
+      // TODO: back to SpecMilestone.values() once Pqdc runs its own logic
       milestones = new HashSet<>(SpecMilestone.getMilestonesUpTo(SpecMilestone.HEZE));
     } else {
       milestones = new HashSet<>(List.of(testSpecContext.milestone()));

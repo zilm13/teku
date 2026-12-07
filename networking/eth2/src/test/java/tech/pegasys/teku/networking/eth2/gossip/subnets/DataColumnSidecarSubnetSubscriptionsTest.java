@@ -101,7 +101,7 @@ public class DataColumnSidecarSubnetSubscriptionsTest {
 
   @Test
   void shouldCoverEveryMilestoneSupportingDataColumnSidecars() {
-    // TODO: back to getAllMilestonesFrom() once Pqdc has a spec
+    // TODO: back to getAllMilestonesFrom() once Pqdc runs its own logic
     assertThat(
             SPEC.getForkSchedule().getActiveMilestones().stream()
                 .map(ForkAndSpecMilestone::getSpecMilestone)

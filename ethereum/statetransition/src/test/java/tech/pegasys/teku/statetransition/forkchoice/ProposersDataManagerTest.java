@@ -83,7 +83,7 @@ class ProposersDataManagerTest {
               case FULU -> TestSpecFactory.createMinimalWithFuluForkEpoch(currentForkEpoch);
               case GLOAS -> TestSpecFactory.createMinimalWithGloasForkEpoch(currentForkEpoch);
               case HEZE -> TestSpecFactory.createMinimalWithHezeForkEpoch(currentForkEpoch);
-              // TODO: handle Pqdc once it has a spec
+              // TODO: handle Pqdc once it runs its own logic
               case PQDC -> throw new IllegalArgumentException("Pqdc is an unsupported milestone");
             });
     dataStructureUtil = specContext.getDataStructureUtil();
