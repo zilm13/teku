@@ -58,12 +58,24 @@ public class PqdcBuilder extends BaseForkBuilder
   private Integer maxAttesterSlashingSizeEip8453;
   private Integer maxSignedAggregateAndProofSizeEip8453;
   private Integer maxSignedHeadVoteAggregateAndProofSize;
+  private Integer headVoteDueBps;
+  private Integer supportCutoffBps;
+  private Integer viewFreezeBps;
+  private Integer headVoteAggregationCutoffBps;
+  private Integer headVoteAggregateDueBps;
+  private Integer aggregationCutoffBpsEip8453;
+  private Integer aggregateDueBpsEip8453;
+  private Integer fgAttesterPenaltyWeight;
+  private Integer fgProposerPenaltyWeight;
 
   PqdcBuilder() {}
 
   @Override
   public SpecConfigAndParent<SpecConfigPqdc> build(
       final SpecConfigAndParent<SpecConfigHeze> specConfigAndParent) {
+    checkArgument(
+        fgAttesterPenaltyWeight != 0 || fgProposerPenaltyWeight == 0,
+        "FG_PROPOSER_PENALTY_WEIGHT must be zero if FG_ATTESTER_PENALTY_WEIGHT is");
     // An unscheduled Pqdc may have no presets at all
     if (!getForkEpoch().equals(FAR_FUTURE_EPOCH)) {
       checkPresetRules(specConfigAndParent.specConfig().getSlotsPerEpoch());
@@ -100,7 +112,16 @@ public class PqdcBuilder extends BaseForkBuilder
             maxHeadVotes,
             maxAttesterSlashingSizeEip8453,
             maxSignedAggregateAndProofSizeEip8453,
-            maxSignedHeadVoteAggregateAndProofSize),
+            maxSignedHeadVoteAggregateAndProofSize,
+            headVoteDueBps,
+            supportCutoffBps,
+            viewFreezeBps,
+            headVoteAggregationCutoffBps,
+            headVoteAggregateDueBps,
+            aggregationCutoffBpsEip8453,
+            aggregateDueBpsEip8453,
+            fgAttesterPenaltyWeight,
+            fgProposerPenaltyWeight),
         specConfigAndParent);
   }
 
@@ -313,6 +334,60 @@ public class PqdcBuilder extends BaseForkBuilder
     checkArgument(pendingFinalityWindow >= 2, "PENDING_FINALITY_WINDOW must be at least 2");
   }
 
+  public PqdcBuilder headVoteDueBps(final Integer headVoteDueBps) {
+    checkNotNull(headVoteDueBps);
+    this.headVoteDueBps = headVoteDueBps;
+    return this;
+  }
+
+  public PqdcBuilder supportCutoffBps(final Integer supportCutoffBps) {
+    checkNotNull(supportCutoffBps);
+    this.supportCutoffBps = supportCutoffBps;
+    return this;
+  }
+
+  public PqdcBuilder viewFreezeBps(final Integer viewFreezeBps) {
+    checkNotNull(viewFreezeBps);
+    this.viewFreezeBps = viewFreezeBps;
+    return this;
+  }
+
+  public PqdcBuilder headVoteAggregationCutoffBps(final Integer headVoteAggregationCutoffBps) {
+    checkNotNull(headVoteAggregationCutoffBps);
+    this.headVoteAggregationCutoffBps = headVoteAggregationCutoffBps;
+    return this;
+  }
+
+  public PqdcBuilder headVoteAggregateDueBps(final Integer headVoteAggregateDueBps) {
+    checkNotNull(headVoteAggregateDueBps);
+    this.headVoteAggregateDueBps = headVoteAggregateDueBps;
+    return this;
+  }
+
+  public PqdcBuilder aggregationCutoffBpsEip8453(final Integer aggregationCutoffBpsEip8453) {
+    checkNotNull(aggregationCutoffBpsEip8453);
+    this.aggregationCutoffBpsEip8453 = aggregationCutoffBpsEip8453;
+    return this;
+  }
+
+  public PqdcBuilder aggregateDueBpsEip8453(final Integer aggregateDueBpsEip8453) {
+    checkNotNull(aggregateDueBpsEip8453);
+    this.aggregateDueBpsEip8453 = aggregateDueBpsEip8453;
+    return this;
+  }
+
+  public PqdcBuilder fgAttesterPenaltyWeight(final Integer fgAttesterPenaltyWeight) {
+    checkNotNull(fgAttesterPenaltyWeight);
+    this.fgAttesterPenaltyWeight = fgAttesterPenaltyWeight;
+    return this;
+  }
+
+  public PqdcBuilder fgProposerPenaltyWeight(final Integer fgProposerPenaltyWeight) {
+    checkNotNull(fgProposerPenaltyWeight);
+    this.fgProposerPenaltyWeight = fgProposerPenaltyWeight;
+    return this;
+  }
+
   @Override
   public void validate() {
     defaultValuesIfRequired(this);
@@ -358,6 +433,15 @@ public class PqdcBuilder extends BaseForkBuilder
     constants.put("maxAttesterSlashingSizeEip8453", maxAttesterSlashingSizeEip8453);
     constants.put("maxSignedAggregateAndProofSizeEip8453", maxSignedAggregateAndProofSizeEip8453);
     constants.put("maxSignedHeadVoteAggregateAndProofSize", maxSignedHeadVoteAggregateAndProofSize);
+    constants.put("headVoteDueBps", headVoteDueBps);
+    constants.put("supportCutoffBps", supportCutoffBps);
+    constants.put("viewFreezeBps", viewFreezeBps);
+    constants.put("headVoteAggregationCutoffBps", headVoteAggregationCutoffBps);
+    constants.put("headVoteAggregateDueBps", headVoteAggregateDueBps);
+    constants.put("aggregationCutoffBpsEip8453", aggregationCutoffBpsEip8453);
+    constants.put("aggregateDueBpsEip8453", aggregateDueBpsEip8453);
+    constants.put("fgAttesterPenaltyWeight", fgAttesterPenaltyWeight);
+    constants.put("fgProposerPenaltyWeight", fgProposerPenaltyWeight);
     return constants;
   }
 

@@ -50,6 +50,8 @@ class SpecConfigPqdcTest {
             2107813);
     assertThat(config.getTimeoutDelaySlots()).isEqualTo(8);
     assertThat(config.getAcSnapshotCycleLength()).isEqualTo(512);
+    assertThat(config.getMaxHeadVoteCredentials()).isEqualTo(1024);
+    assertThat(config.getMaxHeadVoteDeclarations()).isEqualTo(2048);
   }
 
   @Test
@@ -67,6 +69,8 @@ class SpecConfigPqdcTest {
             2, 16, 4, 8, 512, 16, 1, 11, 9, 8, 32, 8, 65536, 8, 2105562, 1051167, 1084069);
     assertThat(config.getTimeoutDelaySlots()).isEqualTo(4);
     assertThat(config.getAcSnapshotCycleLength()).isEqualTo(16);
+    assertThat(config.getMaxHeadVoteCredentials()).isEqualTo(32);
+    assertThat(config.getMaxHeadVoteDeclarations()).isEqualTo(64);
   }
 
   @Test
@@ -113,6 +117,24 @@ class SpecConfigPqdcTest {
   @Test
   void pendingFinalityWindowMustBeAtLeastTwo() {
     assertPresetRefused(pqdc -> pqdc.pendingFinalityWindow(1), "PENDING_FINALITY_WINDOW");
+  }
+
+  @Test
+  void proposerPenaltyWeightMustBeZeroIfTheAttesterPenaltyWeightIs() {
+    assertThatThrownBy(
+            () -> load("minimal", b -> b.pqdcBuilder(pqdc -> pqdc.fgProposerPenaltyWeight(3))))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("FG_PROPOSER_PENALTY_WEIGHT");
+
+    final SpecConfigPqdc attesterOnly =
+        load("minimal", b -> b.pqdcBuilder(pqdc -> pqdc.fgAttesterPenaltyWeight(24)));
+    assertThat(attesterOnly.getFgAttesterPenaltyWeight()).isEqualTo(24);
+    final SpecConfigPqdc both =
+        load(
+            "minimal",
+            b ->
+                b.pqdcBuilder(pqdc -> pqdc.fgAttesterPenaltyWeight(24).fgProposerPenaltyWeight(3)));
+    assertThat(both.getFgProposerPenaltyWeight()).isEqualTo(3);
   }
 
   @Test
@@ -246,6 +268,15 @@ class SpecConfigPqdcTest {
     assertThat(config.getMaxSignedExecutionPayloadBidSizePq()).isEqualTo(198392);
     assertThat(config.getAggregatorDelayBps()).isEqualTo(500);
     assertThat(config.getAttestationSubnetCountPq()).isEqualTo(16);
+    assertThat(config.getHeadVoteDueBps()).isEqualTo(2500);
+    assertThat(config.getSupportCutoffBps()).isEqualTo(5000);
+    assertThat(config.getViewFreezeBps()).isEqualTo(7500);
+    assertThat(config.getHeadVoteAggregationCutoffBps()).isEqualTo(4000);
+    assertThat(config.getHeadVoteAggregateDueBps()).isEqualTo(6000);
+    assertThat(config.getAggregationCutoffBpsEip8453()).isEqualTo(6000);
+    assertThat(config.getAggregateDueBpsEip8453()).isEqualTo(8000);
+    assertThat(config.getFgAttesterPenaltyWeight()).isZero();
+    assertThat(config.getFgProposerPenaltyWeight()).isZero();
   }
 
   private static List<Integer> presetValues(final SpecConfigPqdc config) {

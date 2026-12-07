@@ -120,6 +120,24 @@ INCLUSION_LIST_DUE_BPS: 6667
 # Pqdc
 # 500 basis points, 5% of SLOT_DURATION_MS
 AGGREGATOR_DELAY_BPS: 500
+# 2500 basis points, 25% of SLOT_DURATION_MS
+HEAD_VOTE_DUE_BPS: 2500
+# 5000 basis points, 50% of SLOT_DURATION_MS
+SUPPORT_CUTOFF_BPS: 5000
+# 7500 basis points, 75% of SLOT_DURATION_MS
+VIEW_FREEZE_BPS: 7500
+# 4000 basis points, 40% of SLOT_DURATION_MS
+HEAD_VOTE_AGGREGATION_CUTOFF_BPS: 4000
+# 6000 basis points, 60% of SLOT_DURATION_MS
+HEAD_VOTE_AGGREGATE_DUE_BPS: 6000
+# 6000 basis points, 60% of SLOT_DURATION_MS
+AGGREGATION_CUTOFF_BPS_EIP8453: 6000
+# 8000 basis points, 80% of SLOT_DURATION_MS
+AGGREGATE_DUE_BPS_EIP8453: 8000
+# 0, no penalty for a missed FG duty
+FG_ATTESTER_PENALTY_WEIGHT: 0
+# 0, no penalty for a missed FG duty
+FG_PROPOSER_PENALTY_WEIGHT: 0
 
 # Validator cycle
 # ---------------------------------------------------------------

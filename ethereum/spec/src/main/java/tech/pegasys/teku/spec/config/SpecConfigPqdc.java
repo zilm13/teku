@@ -86,6 +86,34 @@ public interface SpecConfigPqdc extends SpecConfigHeze, NetworkingSpecConfigPqdc
     return getHeadVoteCommitteeSize() / getHeadVoteSeatsPerDynasty();
   }
 
+  int getHeadVoteDueBps();
+
+  int getSupportCutoffBps();
+
+  int getViewFreezeBps();
+
+  int getHeadVoteAggregationCutoffBps();
+
+  int getHeadVoteAggregateDueBps();
+
+  int getAggregationCutoffBpsEip8453();
+
+  int getAggregateDueBpsEip8453();
+
+  int getFgAttesterPenaltyWeight();
+
+  int getFgProposerPenaltyWeight();
+
+  // Limit of HeadVoteCredentials, also the most a block carries
+  default int getMaxHeadVoteCredentials() {
+    return 2 * getHeadVoteCommitteeSize();
+  }
+
+  // The most head vote declarations in a block
+  default int getMaxHeadVoteDeclarations() {
+    return 4 * getHeadVoteCommitteeSize();
+  }
+
   @Override
   default Optional<SpecConfigPqdc> toVersionPqdc() {
     return Optional.of(this);

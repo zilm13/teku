@@ -49,6 +49,15 @@ public class SpecConfigPqdcImpl extends DelegatingSpecConfigHeze implements Spec
   private final int maxAttesterSlashingSizeEip8453;
   private final int maxSignedAggregateAndProofSizeEip8453;
   private final int maxSignedHeadVoteAggregateAndProofSize;
+  private final int headVoteDueBps;
+  private final int supportCutoffBps;
+  private final int viewFreezeBps;
+  private final int headVoteAggregationCutoffBps;
+  private final int headVoteAggregateDueBps;
+  private final int aggregationCutoffBpsEip8453;
+  private final int aggregateDueBpsEip8453;
+  private final int fgAttesterPenaltyWeight;
+  private final int fgProposerPenaltyWeight;
 
   public SpecConfigPqdcImpl(
       final SpecConfigHeze specConfig,
@@ -81,7 +90,16 @@ public class SpecConfigPqdcImpl extends DelegatingSpecConfigHeze implements Spec
       final int maxHeadVotes,
       final int maxAttesterSlashingSizeEip8453,
       final int maxSignedAggregateAndProofSizeEip8453,
-      final int maxSignedHeadVoteAggregateAndProofSize) {
+      final int maxSignedHeadVoteAggregateAndProofSize,
+      final int headVoteDueBps,
+      final int supportCutoffBps,
+      final int viewFreezeBps,
+      final int headVoteAggregationCutoffBps,
+      final int headVoteAggregateDueBps,
+      final int aggregationCutoffBpsEip8453,
+      final int aggregateDueBpsEip8453,
+      final int fgAttesterPenaltyWeight,
+      final int fgProposerPenaltyWeight) {
     super(specConfig);
     this.ptcSizePq = ptcSizePq;
     this.maxStarkProofSize = maxStarkProofSize;
@@ -115,6 +133,15 @@ public class SpecConfigPqdcImpl extends DelegatingSpecConfigHeze implements Spec
     this.maxAttesterSlashingSizeEip8453 = maxAttesterSlashingSizeEip8453;
     this.maxSignedAggregateAndProofSizeEip8453 = maxSignedAggregateAndProofSizeEip8453;
     this.maxSignedHeadVoteAggregateAndProofSize = maxSignedHeadVoteAggregateAndProofSize;
+    this.headVoteDueBps = headVoteDueBps;
+    this.supportCutoffBps = supportCutoffBps;
+    this.viewFreezeBps = viewFreezeBps;
+    this.headVoteAggregationCutoffBps = headVoteAggregationCutoffBps;
+    this.headVoteAggregateDueBps = headVoteAggregateDueBps;
+    this.aggregationCutoffBpsEip8453 = aggregationCutoffBpsEip8453;
+    this.aggregateDueBpsEip8453 = aggregateDueBpsEip8453;
+    this.fgAttesterPenaltyWeight = fgAttesterPenaltyWeight;
+    this.fgProposerPenaltyWeight = fgProposerPenaltyWeight;
   }
 
   @Override
@@ -273,6 +300,51 @@ public class SpecConfigPqdcImpl extends DelegatingSpecConfigHeze implements Spec
   }
 
   @Override
+  public int getHeadVoteDueBps() {
+    return headVoteDueBps;
+  }
+
+  @Override
+  public int getSupportCutoffBps() {
+    return supportCutoffBps;
+  }
+
+  @Override
+  public int getViewFreezeBps() {
+    return viewFreezeBps;
+  }
+
+  @Override
+  public int getHeadVoteAggregationCutoffBps() {
+    return headVoteAggregationCutoffBps;
+  }
+
+  @Override
+  public int getHeadVoteAggregateDueBps() {
+    return headVoteAggregateDueBps;
+  }
+
+  @Override
+  public int getAggregationCutoffBpsEip8453() {
+    return aggregationCutoffBpsEip8453;
+  }
+
+  @Override
+  public int getAggregateDueBpsEip8453() {
+    return aggregateDueBpsEip8453;
+  }
+
+  @Override
+  public int getFgAttesterPenaltyWeight() {
+    return fgAttesterPenaltyWeight;
+  }
+
+  @Override
+  public int getFgProposerPenaltyWeight() {
+    return fgProposerPenaltyWeight;
+  }
+
+  @Override
   public Optional<SpecConfigPqdc> toVersionPqdc() {
     return Optional.of(this);
   }
@@ -319,7 +391,16 @@ public class SpecConfigPqdcImpl extends DelegatingSpecConfigHeze implements Spec
         && maxHeadVotes == that.maxHeadVotes
         && maxAttesterSlashingSizeEip8453 == that.maxAttesterSlashingSizeEip8453
         && maxSignedAggregateAndProofSizeEip8453 == that.maxSignedAggregateAndProofSizeEip8453
-        && maxSignedHeadVoteAggregateAndProofSize == that.maxSignedHeadVoteAggregateAndProofSize;
+        && maxSignedHeadVoteAggregateAndProofSize == that.maxSignedHeadVoteAggregateAndProofSize
+        && headVoteDueBps == that.headVoteDueBps
+        && supportCutoffBps == that.supportCutoffBps
+        && viewFreezeBps == that.viewFreezeBps
+        && headVoteAggregationCutoffBps == that.headVoteAggregationCutoffBps
+        && headVoteAggregateDueBps == that.headVoteAggregateDueBps
+        && aggregationCutoffBpsEip8453 == that.aggregationCutoffBpsEip8453
+        && aggregateDueBpsEip8453 == that.aggregateDueBpsEip8453
+        && fgAttesterPenaltyWeight == that.fgAttesterPenaltyWeight
+        && fgProposerPenaltyWeight == that.fgProposerPenaltyWeight;
   }
 
   @Override
@@ -355,6 +436,15 @@ public class SpecConfigPqdcImpl extends DelegatingSpecConfigHeze implements Spec
         maxHeadVotes,
         maxAttesterSlashingSizeEip8453,
         maxSignedAggregateAndProofSizeEip8453,
-        maxSignedHeadVoteAggregateAndProofSize);
+        maxSignedHeadVoteAggregateAndProofSize,
+        headVoteDueBps,
+        supportCutoffBps,
+        viewFreezeBps,
+        headVoteAggregationCutoffBps,
+        headVoteAggregateDueBps,
+        aggregationCutoffBpsEip8453,
+        aggregateDueBpsEip8453,
+        fgAttesterPenaltyWeight,
+        fgProposerPenaltyWeight);
   }
 }
