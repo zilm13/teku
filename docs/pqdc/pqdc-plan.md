@@ -939,9 +939,9 @@ The enum constant cannot land on its own (found when B1 was built, 2026-12-03). 
 
 No behaviour change for existing forks. Each commit must leave the full test suite green.
 
-**C1 · Make `Validator` an interface** (~900, mostly moved code)
-- Port: #11656: `Validator` (interface), `ValidatorPhase0` (the current packed class), and its call-site changes (`BeaconState`, `MutableBeaconState`, `BeaconStateFields`, `BeaconStateSchemaGloas`, `GenesisGenerator`, `MiscHelpers`, `MiscHelpersElectra`, `BeaconStateMutatorsGloas`, `PostStateBuilders`, `StateValidatorDataBuilder`, `SszObjectType`, the SSZ reference-test executor).
-- Tests: the existing validator and state tests, unchanged in meaning; SSZ and packed-view tests on `ValidatorPhase0`.
+**C1 · Make `Validator` an interface** (done, ~490 added and ~380 removed in 21 files, mostly moved code)
+- Port: #11656: `Validator` (interface) and `ValidatorPhase0` (the packed class), both as in the port source; master's class had not changed since it branched, so `ValidatorPhase0` differs from the old `Validator` only in its name, `implements Validator` and the `@Override`s. Call sites that construct a validator or name its schema use `ValidatorPhase0`: `BeaconStateFields`, `GenesisGenerator`, `MiscHelpers`, `MiscHelpersElectra`, `SszObjectType`, the SSZ reference-test executor, `ValidatorBuilder` and 11 tests (`GloasStateUpgradeTest` is one the port source did not have). `StateValidatorDataBuilder` casts the BLS validator's JSON type to the interface's, as in the port source. The port's other call-site changes belong to `Builder` (C2) or to the PQ state (D).
+- Tests: the existing validator and state tests, unchanged in meaning; `ValidatorTest` and `ValidatorPackedViewTest` run on `ValidatorPhase0`. No new test: nothing behaves differently.
 
 **C2 · Make `Builder` an interface** (~350)
 - Port: #11656: `Builder` (interface), `BuilderGloas`.
