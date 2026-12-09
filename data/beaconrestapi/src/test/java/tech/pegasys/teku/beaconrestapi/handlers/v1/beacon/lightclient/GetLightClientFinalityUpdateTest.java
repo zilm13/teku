@@ -99,7 +99,10 @@ public class GetLightClientFinalityUpdateTest extends AbstractMigratedBeaconHand
   }
 
   @ParameterizedTest
-  @EnumSource(value = SpecMilestone.class, mode = EnumSource.Mode.EXCLUDE, names = "PHASE0")
+  @EnumSource(
+      value = SpecMilestone.class,
+      mode = EnumSource.Mode.EXCLUDE,
+      names = {"PHASE0", "PQDC"})
   void shouldSerializeForEveryMilestoneWithItsOwnSchema(final SpecMilestone milestone)
       throws Exception {
     setSpec(TestSpecFactory.createMinimal(milestone));

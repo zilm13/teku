@@ -52,7 +52,8 @@ import tech.pegasys.teku.spec.datastructures.util.DepositGenerator;
       SpecMilestone.ELECTRA,
       SpecMilestone.FULU,
       SpecMilestone.GLOAS,
-      SpecMilestone.HEZE
+      SpecMilestone.HEZE,
+      SpecMilestone.PQDC
     },
     doNotGenerateSpec = true)
 public class StateUpgradeTransitionTest {
@@ -112,6 +113,12 @@ public class StateUpgradeTransitionTest {
             beforeBeaconStateClass = BeaconStateGloas.class;
             afterBeaconStateClass = BeaconStateGloas.class;
             yield TestSpecFactory.createMinimalWithHezeForkEpoch(milestoneTransitionEpoch);
+          }
+          case PQDC -> {
+            // Heze's state, until Pqdc has its own
+            beforeBeaconStateClass = BeaconStateGloas.class;
+            afterBeaconStateClass = BeaconStateGloas.class;
+            yield TestSpecFactory.createMinimalWithPqdcForkEpoch(milestoneTransitionEpoch);
           }
         };
 

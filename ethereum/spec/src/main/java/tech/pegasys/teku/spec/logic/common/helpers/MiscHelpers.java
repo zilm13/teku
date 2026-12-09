@@ -50,6 +50,7 @@ import tech.pegasys.teku.spec.datastructures.operations.DepositMessage;
 import tech.pegasys.teku.spec.datastructures.state.ForkData;
 import tech.pegasys.teku.spec.datastructures.state.SigningData;
 import tech.pegasys.teku.spec.datastructures.state.Validator;
+import tech.pegasys.teku.spec.datastructures.state.ValidatorPhase0;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconStateCache;
 import tech.pegasys.teku.spec.logic.versions.altair.helpers.MiscHelpersAltair;
@@ -74,7 +75,9 @@ public class MiscHelpers {
 
   // compute_fork_version
   public Bytes4 computeForkVersion(final UInt64 epoch) {
-    if (epoch.isGreaterThanOrEqualTo(specConfig.getHezeForkEpoch())) {
+    if (epoch.isGreaterThanOrEqualTo(specConfig.getPqdcForkEpoch())) {
+      return specConfig.getPqdcForkVersion();
+    } else if (epoch.isGreaterThanOrEqualTo(specConfig.getHezeForkEpoch())) {
       return specConfig.getHezeForkVersion();
     } else if (epoch.isGreaterThanOrEqualTo(specConfig.getGloasForkEpoch())) {
       return specConfig.getGloasForkVersion();
@@ -459,7 +462,7 @@ public class MiscHelpers {
         amount
             .minus(amount.mod(specConfig.getEffectiveBalanceIncrement()))
             .min(specConfig.getMaxEffectiveBalance());
-    return new Validator(
+    return new ValidatorPhase0(
         pubkey,
         withdrawalCredentials,
         effectiveBalance,

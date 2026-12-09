@@ -22,7 +22,9 @@ import static tech.pegasys.teku.spec.SpecMilestone.DENEB;
 import static tech.pegasys.teku.spec.SpecMilestone.ELECTRA;
 import static tech.pegasys.teku.spec.SpecMilestone.FULU;
 import static tech.pegasys.teku.spec.SpecMilestone.GLOAS;
+import static tech.pegasys.teku.spec.SpecMilestone.HEZE;
 import static tech.pegasys.teku.spec.SpecMilestone.PHASE0;
+import static tech.pegasys.teku.spec.SpecMilestone.PQDC;
 
 import java.util.Collection;
 import java.util.List;
@@ -442,5 +444,23 @@ public class SpecMilestoneTest {
   @Test
   public void getForkEpoch_fuluNotScheduled() {
     assertThat(SpecMilestone.getForkEpoch(ELECTRA_SPEC_CONFIG, FULU)).contains(UInt64.MAX_VALUE);
+  }
+
+  @Test
+  void pqdcIsTheLastMilestone() {
+    assertThat(SpecMilestone.getHighestMilestone()).isEqualTo(PQDC);
+    assertThat(PQDC.getPreviousMilestone()).isEqualTo(HEZE);
+    assertThat(PQDC.isGreaterThan(HEZE)).isTrue();
+    assertThat(SpecMilestone.getAllMilestonesFrom(HEZE)).containsExactly(HEZE, PQDC);
+    assertThat(SpecMilestone.areMilestonesInOrder(GLOAS, HEZE, PQDC)).isTrue();
+    assertThat(SpecMilestone.areMilestonesInOrder(PQDC, HEZE)).isFalse();
+    assertThat(SpecMilestone.forName("pqdc")).isEqualTo(PQDC);
+  }
+
+  @Test
+  void pqdcForkIsReadFromTheConfig() {
+    assertThat(SpecMilestone.getForkVersion(PHASE0_SPEC_CONFIG, PQDC))
+        .contains(Bytes4.fromHexString("0xe1000001"));
+    assertThat(SpecMilestone.getForkEpoch(PHASE0_SPEC_CONFIG, PQDC)).contains(UInt64.MAX_VALUE);
   }
 }
