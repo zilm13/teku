@@ -22,8 +22,8 @@ import org.apache.tuweni.bytes.Bytes;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 
 /**
- * A leanXMSS signature: the leaf index (4 bytes, little-endian), then the bottom and top layers
- * (1200 bytes each).
+ * A leanXMSS signature: the leaf index (4 bytes, little-endian), then the randomizer, the chain
+ * values and the authentication path.
  */
 public final class XmssSignature {
 

@@ -18,30 +18,37 @@ import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 import org.ethereum.leanpq.LeanPq;
 import org.ethereum.leanpq.LeanPqException;
+import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 
 /** leanXMSS signing and verification, backed by leanVM through the lean-pq bindings. */
 public final class Xmss {
 
   private Xmss() {}
 
-  /** Loads {@code secretKey} for signing. The caller must close the returned key. */
-  public static XmssSigningKey loadSigningKey(final XmssSecretKey secretKey) {
-    return new XmssSigningKey(secretKey);
+  /**
+   * Builds {@code secretKey} over the leaves {@code firstLeafIndex} to {@code lastLeafIndex}, both
+   * included, for signing there. Building takes about a second for every 60,000 leaves, and the
+   * public key depends on the range. The caller must close the returned key.
+   */
+  public static XmssSigningKey loadSigningKey(
+      final XmssSecretKey secretKey, final UInt64 firstLeafIndex, final UInt64 lastLeafIndex) {
+    return new XmssSigningKey(secretKey, firstLeafIndex, lastLeafIndex);
   }
 
   /**
-   * Loads {@code secretKey} from a cache of its trees ({@link XmssSigningKey#cacheToBytes()}),
-   * building none. Empty unless the cache is of this key and leads to {@code publicKey}, which must
-   * come from a trusted source: the cache proves no more than that it fits that public key.
+   * Loads {@code secretKey} from a cache of its tree ({@link XmssSigningKey#cacheToBytes()}),
+   * hashing no leaf. Empty unless the cache is of this key and leads to {@code publicKey}, which
+   * must come from a trusted source: the cache proves no more than that it fits that public key.
    */
   public static Optional<XmssSigningKey> loadSigningKey(
       final XmssSecretKey secretKey, final XmssPublicKey publicKey, final Bytes cache) {
     return XmssSigningKey.fromCache(secretKey, publicKey, cache);
   }
 
-  /** Derives the public key of {@code secretKey}. This builds the key's top tree, so it is slow. */
-  public static XmssPublicKey derivePublicKey(final XmssSecretKey secretKey) {
-    try (XmssSigningKey signingKey = loadSigningKey(secretKey)) {
+  /** Derives the public key of {@code secretKey} over a range of leaves, by building the key. */
+  public static XmssPublicKey derivePublicKey(
+      final XmssSecretKey secretKey, final UInt64 firstLeafIndex, final UInt64 lastLeafIndex) {
+    try (XmssSigningKey signingKey = loadSigningKey(secretKey, firstLeafIndex, lastLeafIndex)) {
       return signingKey.getPublicKey();
     }
   }

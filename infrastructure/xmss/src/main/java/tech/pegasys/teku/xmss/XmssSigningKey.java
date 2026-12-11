@@ -15,146 +15,94 @@ package tech.pegasys.teku.xmss;
 
 import static com.google.common.base.Preconditions.checkArgument;
 
-import java.nio.ByteOrder;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 import org.ethereum.leanpq.LeanPqException;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 
 /**
- * A leanXMSS key loaded into the native library, ready to sign. Loading builds the key's top tree,
- * and signing builds the bottom tree of its leaf unless the key still holds it. Both are slow, so
- * keep one open per key and close it when done.
+ * A leanXMSS key loaded into the native library, ready to sign. A key is one tree over the leaves
+ * it was built for, and building hashes every one of them, so keep one open per key and close it
+ * when done.
  *
- * <p>The trees hold no secret. {@link #cacheToBytes()} saves the ones the key holds, and a key
- * loaded from them builds none.
+ * <p>A key built for a range of leaves signs only inside it, and its public key is not that of the
+ * same seed over another range.
  *
- * <p>It signs at whatever leaf it is given. Two different messages signed at one leaf let anyone
- * forge there, so the caller must record a leaf as used before publishing its signature.
+ * <p>The tree holds no secret. {@link #cacheToBytes()} saves it, and a key loaded from it hashes no
+ * leaf.
+ *
+ * <p>It signs at whatever leaf of its range it is given. Two different messages signed at one leaf
+ * let anyone forge there, so the caller must record a leaf as used before publishing its signature.
  *
  * <p>Safe to share between threads: calls do not wait for each other.
  */
 public final class XmssSigningKey implements AutoCloseable {
 
-  // A key's 2^32 leaves are split into 2^16 bottom trees
-  public static final long BOTTOM_TREE_LEAVES = 1L << 16;
-  private static final long BOTTOM_TREES =
-      (XmssConstants.MAX_LEAF_INDEX.longValue() + 1) / BOTTOM_TREE_LEAVES;
-
-  // A cache is the top tree, then each bottom tree the key holds, led by its index
-  public static final int CACHE_TOP_TREE_SIZE = 4096;
-  public static final int CACHE_BOTTOM_TREE_SIZE = 5300;
-
-  // How many bottom trees a key keeps, the ones used last. lean-pq's default is 8
-  public static final int MAX_CACHED_BOTTOM_TREES = 4;
-
-  public static final int MAX_CACHE_SIZE =
-      CACHE_TOP_TREE_SIZE + MAX_CACHED_BOTTOM_TREES * CACHE_BOTTOM_TREE_SIZE;
-
   private final org.ethereum.leanpq.XmssSecretKey key;
   private final XmssPublicKey publicKey;
-  // The bottom trees this key has built or loaded, so that a new one can be reported
-  private final Set<Long> bottomTrees = ConcurrentHashMap.newKeySet();
-  private volatile Runnable onBottomTreeBuilt = () -> {};
+  private final UInt64 firstLeafIndex;
+  private final UInt64 lastLeafIndex;
 
-  XmssSigningKey(final XmssSecretKey secretKey) {
-    this(org.ethereum.leanpq.XmssSecretKey.fromSeed(secretKey.toBytes().toArray()), List.of());
+  XmssSigningKey(
+      final XmssSecretKey secretKey, final UInt64 firstLeafIndex, final UInt64 lastLeafIndex) {
+    this(
+        org.ethereum.leanpq.XmssSecretKey.fromSeedPruned(
+            secretKey.toBytes().toArray(),
+            checkedLeafIndex(firstLeafIndex),
+            checkedLastLeafIndex(firstLeafIndex, lastLeafIndex)));
   }
 
-  private XmssSigningKey(
-      final org.ethereum.leanpq.XmssSecretKey key, final List<Integer> cachedBottomTrees) {
+  private XmssSigningKey(final org.ethereum.leanpq.XmssSecretKey key) {
     this.key = key;
-    key.setBottomTreeCacheSize(MAX_CACHED_BOTTOM_TREES);
     this.publicKey = XmssPublicKey.fromBytes(Bytes.wrap(key.publicKey()));
-    cachedBottomTrees.forEach(bottomTree -> bottomTrees.add(bottomTree.longValue()));
+    this.firstLeafIndex = UInt64.valueOf(key.firstLeafIndex());
+    this.lastLeafIndex = UInt64.valueOf(key.lastLeafIndex());
   }
 
   // Empty if the cache is malformed, or isn't of this seed and public key
   static Optional<XmssSigningKey> fromCache(
       final XmssSecretKey secretKey, final XmssPublicKey publicKey, final Bytes cache) {
-    final Optional<List<Integer>> cachedBottomTrees = cachedBottomTrees(cache);
-    if (cachedBottomTrees.isEmpty()) {
-      return Optional.empty();
-    }
     try {
       return Optional.of(
           new XmssSigningKey(
               org.ethereum.leanpq.XmssSecretKey.fromCacheBytes(
                   secretKey.toBytes().toArray(),
                   publicKey.toBytes().toArray(),
-                  cache.toArrayUnsafe()),
-              cachedBottomTrees.get()));
+                  cache.toArrayUnsafe())));
     } catch (final LeanPqException e) {
       return Optional.empty();
     }
-  }
-
-  /** The bottom trees in a cache, sorted. Empty if the cache is not well formed. */
-  public static Optional<List<Integer>> cachedBottomTrees(final Bytes cache) {
-    if (cache.size() < CACHE_TOP_TREE_SIZE
-        || cache.size() > MAX_CACHE_SIZE
-        || (cache.size() - CACHE_TOP_TREE_SIZE) % CACHE_BOTTOM_TREE_SIZE != 0) {
-      return Optional.empty();
-    }
-    final List<Integer> indices = new ArrayList<>();
-    for (int offset = CACHE_TOP_TREE_SIZE;
-        offset < cache.size();
-        offset += CACHE_BOTTOM_TREE_SIZE) {
-      final int index = cache.slice(offset, Integer.BYTES).toInt(ByteOrder.LITTLE_ENDIAN);
-      if (Integer.toUnsignedLong(index) >= BOTTOM_TREES || indices.contains(index)) {
-        return Optional.empty();
-      }
-      indices.add(index);
-    }
-    return Optional.of(indices.stream().sorted().toList());
-  }
-
-  public static long bottomTreeOf(final UInt64 leafIndex) {
-    return leafIndex.longValue() / BOTTOM_TREE_LEAVES;
-  }
-
-  public static UInt64 firstLeafOfBottomTree(final long bottomTree) {
-    return UInt64.valueOf(bottomTree * BOTTOM_TREE_LEAVES);
   }
 
   public XmssPublicKey getPublicKey() {
     return publicKey;
   }
 
-  /** The top tree and the bottom trees the key holds, to load it from later. */
+  /** The first leaf this key can sign at. */
+  public UInt64 getFirstLeafIndex() {
+    return firstLeafIndex;
+  }
+
+  /** The last leaf this key can sign at. */
+  public UInt64 getLastLeafIndex() {
+    return lastLeafIndex;
+  }
+
+  /** The key's tree, to load it from later. */
   public Bytes cacheToBytes() {
     return Bytes.wrap(key.cacheToBytes());
   }
 
-  /**
-   * Runs {@code listener}, on the signing thread, whenever {@link #sign} or {@link #prepare} leaves
-   * the key with a bottom tree it had not built or loaded before: the moment to save the cache.
-   */
-  public void onBottomTreeBuilt(final Runnable listener) {
-    this.onBottomTreeBuilt = listener;
-  }
-
-  /**
-   * Builds the bottom tree of {@code leafIndex} now, so a later {@link #sign} in it is fast.
-   *
-   * @return whether this key had not built or loaded that tree before
-   */
-  public boolean prepare(final UInt64 leafIndex) {
-    key.prepare(checkedLeafIndex(leafIndex));
-    return recordBottomTree(leafIndex);
-  }
-
   public XmssSignature sign(final UInt64 leafIndex, final Bytes32 message) {
-    final long leaf = checkedLeafIndex(leafIndex);
-    final XmssSignature signature =
-        XmssSignature.fromBytes(Bytes.wrap(key.sign(message.toArray(), leaf)));
-    recordBottomTree(leafIndex);
-    return signature;
+    checkArgument(
+        leafIndex.isGreaterThanOrEqualTo(firstLeafIndex)
+            && leafIndex.isLessThanOrEqualTo(lastLeafIndex),
+        "XMSS leaf index %s is outside the key's leaves %s to %s",
+        leafIndex,
+        firstLeafIndex,
+        lastLeafIndex);
+    return XmssSignature.fromBytes(Bytes.wrap(key.sign(message.toArray(), leafIndex.longValue())));
   }
 
   @Override
@@ -162,12 +110,14 @@ public final class XmssSigningKey implements AutoCloseable {
     key.close();
   }
 
-  private boolean recordBottomTree(final UInt64 leafIndex) {
-    final boolean built = bottomTrees.add(bottomTreeOf(leafIndex));
-    if (built) {
-      onBottomTreeBuilt.run();
-    }
-    return built;
+  private static long checkedLastLeafIndex(
+      final UInt64 firstLeafIndex, final UInt64 lastLeafIndex) {
+    checkArgument(
+        firstLeafIndex.isLessThanOrEqualTo(lastLeafIndex),
+        "XMSS leaves %s to %s are not a range",
+        firstLeafIndex,
+        lastLeafIndex);
+    return checkedLeafIndex(lastLeafIndex);
   }
 
   // A leaf index is a uint32
