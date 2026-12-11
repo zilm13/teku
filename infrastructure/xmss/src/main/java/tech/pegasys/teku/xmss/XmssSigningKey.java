@@ -1,0 +1,133 @@
+/*
+ * Copyright (c) 2026 Consensys Incorporated. All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with
+ * the License. You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on
+ * an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations under the License.
+ */
+
+package tech.pegasys.teku.xmss;
+
+import static com.google.common.base.Preconditions.checkArgument;
+
+import java.util.Optional;
+import org.apache.tuweni.bytes.Bytes;
+import org.ethereum.leanpq.LeanPqException;
+import tech.pegasys.teku.infrastructure.unsigned.UInt64;
+
+/**
+ * A leanXMSS key loaded into the native library, ready to sign. A key is one tree over the leaves
+ * it was built for, and building hashes every one of them, so keep one open per key and close it
+ * when done.
+ *
+ * <p>A key built for a range of leaves signs only inside it, and its public key is not that of the
+ * same seed over another range.
+ *
+ * <p>The tree holds no secret. {@link #cacheToBytes()} saves it, and a key loaded from it hashes no
+ * leaf.
+ *
+ * <p>It signs at whatever leaf of its range it is given. Two different messages signed at one leaf
+ * let anyone forge there, so the caller must record a leaf as used before publishing its signature.
+ *
+ * <p>Safe to share between threads: calls do not wait for each other.
+ */
+public final class XmssSigningKey implements AutoCloseable {
+
+  private final org.ethereum.leanpq.XmssSecretKey key;
+  private final XmssPublicKey publicKey;
+  private final UInt64 firstLeafIndex;
+  private final UInt64 lastLeafIndex;
+
+  XmssSigningKey(
+      final XmssSecretKey secretKey, final UInt64 firstLeafIndex, final UInt64 lastLeafIndex) {
+    this(
+        org.ethereum.leanpq.XmssSecretKey.fromSeedPruned(
+            secretKey.toBytes().toArray(),
+            checkedLeafIndex(firstLeafIndex),
+            checkedLastLeafIndex(firstLeafIndex, lastLeafIndex)));
+  }
+
+  private XmssSigningKey(final org.ethereum.leanpq.XmssSecretKey key) {
+    this.key = key;
+    this.publicKey = XmssPublicKey.fromBytes(Bytes.wrap(key.publicKey()));
+    this.firstLeafIndex = UInt64.valueOf(key.firstLeafIndex());
+    this.lastLeafIndex = UInt64.valueOf(key.lastLeafIndex());
+  }
+
+  // Empty if the cache is malformed, or isn't of this seed and public key
+  static Optional<XmssSigningKey> fromCache(
+      final XmssSecretKey secretKey, final XmssPublicKey publicKey, final Bytes cache) {
+    try {
+      return Optional.of(
+          new XmssSigningKey(
+              org.ethereum.leanpq.XmssSecretKey.fromCacheBytes(
+                  secretKey.toBytes().toArray(),
+                  publicKey.toBytes().toArray(),
+                  cache.toArrayUnsafe())));
+    } catch (final LeanPqException e) {
+      return Optional.empty();
+    }
+  }
+
+  public XmssPublicKey getPublicKey() {
+    return publicKey;
+  }
+
+  /** The first leaf this key can sign at. */
+  public UInt64 getFirstLeafIndex() {
+    return firstLeafIndex;
+  }
+
+  /** The last leaf this key can sign at. */
+  public UInt64 getLastLeafIndex() {
+    return lastLeafIndex;
+  }
+
+  /** The key's tree, to load it from later. */
+  public Bytes cacheToBytes() {
+    return Bytes.wrap(key.cacheToBytes());
+  }
+
+  /** Signs the 36-byte {@code message} at {@code leafIndex}, which must be in the key's range. */
+  public XmssSignature sign(final UInt64 leafIndex, final Bytes message) {
+    Xmss.checkMessage(message);
+    checkArgument(
+        leafIndex.isGreaterThanOrEqualTo(firstLeafIndex)
+            && leafIndex.isLessThanOrEqualTo(lastLeafIndex),
+        "XMSS leaf index %s is outside the key's leaves %s to %s",
+        leafIndex,
+        firstLeafIndex,
+        lastLeafIndex);
+    return XmssSignature.fromBytes(Bytes.wrap(key.sign(message.toArray(), leafIndex.longValue())));
+  }
+
+  @Override
+  public void close() {
+    key.close();
+  }
+
+  private static long checkedLastLeafIndex(
+      final UInt64 firstLeafIndex, final UInt64 lastLeafIndex) {
+    checkArgument(
+        firstLeafIndex.isLessThanOrEqualTo(lastLeafIndex),
+        "XMSS leaves %s to %s are not a range",
+        firstLeafIndex,
+        lastLeafIndex);
+    return checkedLeafIndex(lastLeafIndex);
+  }
+
+  // A leaf index is a uint32
+  private static long checkedLeafIndex(final UInt64 leafIndex) {
+    checkArgument(
+        leafIndex.isLessThanOrEqualTo(XmssConstants.MAX_LEAF_INDEX),
+        "XMSS leaf index %s is above %s",
+        leafIndex,
+        XmssConstants.MAX_LEAF_INDEX);
+    return leafIndex.longValue();
+  }
+}
