@@ -13,6 +13,8 @@
 
 package tech.pegasys.teku.xmss;
 
+import java.util.Optional;
+import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 import org.ethereum.leanpq.LeanPq;
 import org.ethereum.leanpq.LeanPqException;
@@ -26,6 +28,16 @@ public final class Xmss {
   /** Loads {@code secretKey} for signing. The caller must close the returned key. */
   public static XmssSigningKey loadSigningKey(final XmssSecretKey secretKey) {
     return new XmssSigningKey(secretKey);
+  }
+
+  /**
+   * Loads {@code secretKey} from a cache of its trees ({@link XmssSigningKey#cacheToBytes()}),
+   * building none. Empty unless the cache is of this key and leads to {@code publicKey}, which must
+   * come from a trusted source: the cache proves no more than that it fits that public key.
+   */
+  public static Optional<XmssSigningKey> loadSigningKey(
+      final XmssSecretKey secretKey, final XmssPublicKey publicKey, final Bytes cache) {
+    return XmssSigningKey.fromCache(secretKey, publicKey, cache);
   }
 
   /** Derives the public key of {@code secretKey}. This builds the key's top tree, so it is slow. */
