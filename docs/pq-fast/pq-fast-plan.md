@@ -49,7 +49,7 @@ Each entry in [section 7](#7-commit-plan) is one commit. Work them in order with
 
 | What | Where |
 |---|---|
-| Spec checkout | `/Users/work/projects/consensus-specs`, remote branch `origin/pq-orbit` at `60cdd0746` (2026-12-11). 74 commits on consensus-specs master `4285d8aee` (2026-12-10, after `v1.7.0-beta.6`). The checkout itself is on `dc-pq-yolo` and is not switched: read with `git show origin/pq-orbit:<path>`, and build the executable spec in a separate worktree (9.1). |
+| Spec checkout | `/Users/work/projects/consensus-specs`, remote branch `origin/pq-orbit` at `60cdd0746` (2026-12-11). 74 commits on consensus-specs master `4285d8aee` (2026-12-10, after `v1.7.0-beta.6`). The checkout itself is on `dc-pq-yolo` and is not switched: read with `git show origin/pq-orbit:<path>`, and build the executable spec from an archive of the pin in its own virtual environment (9.1). |
 | Rules | `specs/_features/pq/{beacon-chain,fork,fork-choice,p2p-interface,validator,builder,weak-subjectivity}.md` (6,175 lines). They state changes on top of `specs/heze/`. The branch also changes `specs/heze/beacon-chain.md` (a `slot` in `ValidatorPQRegistration`, `PQ_CONSOLIDATION_PREFIX`) and adds `get_checkpoint_state` to `specs/phase0/fork-choice.md`, `specs/gloas/fork-choice.md` and `specs/phase0/fast-confirmation.md`. |
 | Also part of the spec | `configs/{mainnet,minimal}.yaml` (PQ keys), `presets/{mainnet,minimal}/pq.yaml`, `tests/core/pyspec/eth_consensus_specs/utils/xmss.py`, `utils/xmss_kat.json`, the PQ test helpers (`test/helpers/pq/*`, `keys.py`, `genesis.py`, `xmss_pubkeys.bin`). |
 | EIPs | EIP-8205 (withdrawal-credential preregistration), EIP-8530 (PQ consensus signatures, without aggregation), EIP-8531 (EL-triggered voluntary exits), each at the commit the spec links. Items tagged plain `PQ` (attesting set, attestations as signature lists) are specific to this branch. |
@@ -535,14 +535,14 @@ Fast confirmation is refused on PQ in version 1 (M1); its PQ changes (core-only 
 
 - **No process-wide crypto switch** (as `pq-dc-yolo` 5.11). Whoever checks a signature is given an `XmssSignatureVerifier` (`LEAN_XMSS` or `NOOP`, from A2), the way `BLSSignatureVerifier` is passed. `SpecLogicPq` is given its verifier when the `Spec` is built; `SpecFactory` always passes the real one; tests name theirs.
 - **Reference tests** set the verifier from the vector's signature setting **[verify]** how `pq` vectors mark real and stub XMSS signatures (the spec's `xmss_active`, `STUB_SIGNATURE` of `0x11` bytes).
-- **Batching:** XMSS has none. A block carries up to 1,024 signatures (minimal 128). Verification runs on the existing signature-verification executor, in parallel, behind the verified-signature cache (5.8). Measured in A8.
+- **Batching:** XMSS has none. A block carries up to 1,024 signatures (minimal 128). Verification runs on the existing signature-verification executor, in parallel, behind the verified-signature cache (5.8). Measured in A8 on lean-pq 0.23.0-beta.3 (this machine): a verification takes about 12 µs, so a full block's 1,152 take about 14 ms on one core; a signature takes about 25 ms to make.
 - On a PQ network the node calls `LeanPq.setup` at startup and logs `LeanPq.protocolVersion()`.
 
 ### 5.10 Keys
 
 - **Devnet keys:** the devnets' convention so far. The XMSS seed is `sha256("leanxmss-seed" ‖ sk)` and the VRF seed is `sha256("vrf-seed" ‖ sk)`, where `sk` is the 32-byte big-endian BLS secret key. The genesis tool, Prysm, Lighthouse and `pq-devnet-2` (#11702) all do this. Validators then load from today's EIP-2335 keystores or interop keys. ERC-8517 (A7) is kept for a devnet that moves to mnemonics. Which convention `pq-orbit` devnets use is agreed before J3 **[verify]**.
-- **XMSS key range.** A full key (2^32 leaves) takes about 19 hours to build on lean-pq 0.22.0. The upstream-`pq` devnets used full keys, with bottom trees served by the devnet (3.3, 3.4). A pruned key has a different public key from the full key of its seed, so the range is part of the key and must match the genesis tool's **[verify]** before J3. The spec's test keys use `[2^15 − 2^9, 2^15 + 2^9)`.
-- **VRF tree.** Depth 32 now (31 before), SHAKE256. A full tree took 7 minutes at depth 31 on lean-pq 0.19.2; it is measured again in A8. A pruned VRF tree has another root, so the VRF tree is never pruned unless the genesis tool prunes it too **[verify]**.
+- **XMSS key range.** A full key (2^32 leaves) takes about 20 hours to build (60,600 leaves a second on lean-pq 0.23.0-beta.3; a pruned key of 2^20 leaves takes 17 s and caches in 18 KB). The upstream-`pq` devnets used full keys, with bottom trees served by the devnet (3.3, 3.4). A pruned key has a different public key from the full key of its seed, so the range is part of the key and must match the genesis tool's **[verify]** before J3. The spec's test keys use `[2^15 − 2^9, 2^15 + 2^9)`.
+- **VRF tree.** Depth 32, SHAKE256. A full tree takes about 16 minutes on one core (lean-pq 0.23.0-beta.3) and caches in 2.4 MB; a proof from it takes about 0.05 ms. A8 checked that lean-pq's tree is the spec's. A pruned VRF tree has another root, so the VRF tree is never pruned unless the genesis tool prunes it too **[verify]**.
 - **Interop keys:** the spec's test-key scheme (seed from the index, pruned range above), so Teku's tests can build the genesis states and blocks the spec builds (F8).
 - **Caches:** the XMSS key cache (A3) and the VRF tree cache (A4), saved next to the key on first build.
 
@@ -594,9 +594,9 @@ The upgrade needs a Heze that follows the spec: EIP-8015 (no eth1 fields and dep
 
 ### 6.1 Generating the vectors
 
-- **Checkout:** a separate worktree of the spec at the pinned commit, so the existing checkout stays on `dc-pq-yolo` (9.1). `make pyspec`, then `make test reftests=true fork=pq preset=minimal` (and `preset=mainnet` for the gates that need it). `pq-devnet-2` measured about 15 minutes and 283 MB for minimal at upstream `pq@2f43bc0f9` **[verify]** for `pq-orbit`.
+- **Checkout:** an archive of the spec at the pinned commit in the session's scratch space, so the existing checkout stays on `dc-pq-yolo`, with its own virtual environment (9.1). `make pyspec` needs `uv`, which this machine does not have: the package is installed with `pip install -e '.[test]'` and the spec built with `python -m pysetup.generate_specs --all-forks`. Generating vectors (`make test reftests=true fork=pq preset=minimal`, and `preset=mainnet` for the gates that need it) needs `uv` in that environment **[verify]** at C5. `pq-devnet-2` measured about 15 minutes and 283 MB for minimal at upstream `pq@2f43bc0f9` **[verify]** for `pq-orbit`.
 - **Pin:** `eth-reference-tests` gains a small resource recording the spec commit the PQ vectors must come from; a PQ test fails when the vectors' directory names another commit **[verify]** where the generator records it, or record it ourselves next to the directory.
-- **Running:** `./gradlew :eth-reference-tests:referenceTest -Dteku.ref-test.root-dir=<worktree>/reftests --tests 'tech.pegasys.teku.reference.pq.*'`. CI does not run them; every PQ commit that names a suite runs it locally and says so.
+- **Running:** `./gradlew :eth-reference-tests:referenceTest -Dteku.ref-test.root-dir=<spec archive>/reftests --tests 'tech.pegasys.teku.reference.pq.*'`. CI does not run them; every PQ commit that names a suite runs it locally and says so.
 - **Heze vectors** (phase U): the `heze` suites of the same generation, or of the `v1.7.0-beta.6` release.
 
 ### 6.2 Suites and gates
@@ -675,16 +675,16 @@ Fork-independent. A1 to A7 are cherry-picks from `zilm/pq-dc-yolo` in its order;
 
 **A8 · Move to lean-pq 0.23.0-beta.3 and `pq-orbit`'s sizes** (~600 plus regenerated vectors)
 - Spec: `utils/xmss.py` and `xmss_kat.json` at the pin; `validator.md`'s VRF functions; `beacon-chain.md`'s `XMSSPubkey`, `XMSSSignature`, `VRFRoot`, `VRFProof`, `is_valid_vrf_proof`.
-- Change: `lean-pq:0.23.0-beta.3`; `PUBLIC_KEY_SIZE` 36, `SIGNATURE_SIZE` 1,894, messages of 36 bytes; `XmssPublicKey` of 36 bytes; `VrfTree` and `Vrf` over 36-byte nodes, depth 32, proofs of 33 nodes; `XmssSignature.stub()` the spec's `0x11` bytes; the expected protocol version.
-- Regenerate with `pq-dc-yolo`'s scripts against the `pq-orbit` worktree: `xmss_pruned_kat.json` with the spec's test range (`2^15 − 2^9`, 1,024 leaves), `vrf_kat.json` from `compute_vrf_secret`, `compute_vrf_node`, `compute_vrf_proof`.
-- Check, outside the tests, that lean-pq's `VrfKey` follows the spec's tree (SHAKE256, batched secrets) **[verify]**: if it does not, `VrfTree` derives the tree itself from the spec functions and keeps the library for verification only, or the reverse.
-- Measure on this machine: key build per 2^20 leaves, sign, verify, full VRF tree, VRF proof. Record in 4.2's style.
-- Tests: the spec's known answer verifies; the pruned known answer's public key and signature; a key signs at both ends of its range and refuses outside it; VRF proofs open only their slot; caches refuse another seed, range or root.
+- Change: `lean-pq:0.23.0-beta.3`; `PUBLIC_KEY_SIZE` 36, `SIGNATURE_SIZE` 1,894, `MESSAGE_SIZE` 36 (checked on sign and verify); `XmssPublicKey` of 36 bytes; `VrfTree` and `Vrf` over 36-byte nodes, depth 32, proofs of 33 nodes; a pruned VRF tree's range now ends at an inclusive last slot, as lean-pq 0.23 takes it.
+- Known answers: `xmss_kat.json` copied from the spec at the pin; `xmss_pruned_kat.json` (the spec's test range, leaves 32,256 to 33,279) and `vrf_kat.json` written by `gen_xmss_pruned_kat.py` and `gen_vrf_kat.py` from the executable spec. `vrf_kat.json` also holds one full tree's root, computed with the spec's rules (follow-up commit `d3582c53f8`).
+- **Checked:** lean-pq's `VrfKey` is the spec's tree. Its secrets and low siblings equal `compute_vrf_secret` and `compute_vrf_node` at both ends of the tree; its proofs pass the spec's `is_valid_vrf_proof`; the spec helpers' proofs pass lean-pq; and one full tree's root is the same computed three ways: the spec's rules, lean-pq natively, and Teku's `VrfTree` (`fullTreeHasTheRootTheSpecComputes`, opt-in with `TEKU_XMSS_FULL_VRF_TREE=true`, about 16 minutes).
+- Measured: 5.9 and 5.10.
+- Tests: the spec's known answer verifies; the pruned known answer's public key and signature; a key signs at both ends of its range and refuses outside it; messages of other sizes are refused; VRF proofs open only their slot; nodes of other sizes are refused; caches refuse another seed, range or root.
 
-**A9 · Add SHAKE256 with a 36-byte output** (~150)
+**A9 · Add SHAKE256 to the crypto hashes** (126)
 - Spec: `shake256`.
-- Change: `Hash.shake256_36` (or a small `Shake256` class) in `infrastructure/crypto`, over BouncyCastle as Teku's other hashes **[verify]** the provider.
-- Tests: known answers from Python's `hashlib.shake_256`.
+- Change: `Hash.shake256(input, outputLength)` in `infrastructure/crypto`, over BouncyCastle's `SHAKEDigest`. The spec's 36 bytes are the caller's (E1).
+- Tests: 36-byte known answers from the spec's `shake256`, one of them `compute_legacy_xmss_pubkey`; NIST's empty-input value; inputs and outputs longer than one block.
 
 ### Phase B. Milestone skeleton
 
@@ -1053,7 +1053,7 @@ Ordered after M by default (decision b). U1–U4 change master's Heze (5.15) and
 4. **No other client on `pq-orbit` yet.** Prysm's branches still pin upstream `pq` from 2026-11-18, with other sizes, VRF and fork version (3.4). Until one moves, Teku is checked only against the vectors, and M4's interop waits.
 5. **Key ranges.** Pruned XMSS keys and any pruned VRF tree change the public values; the genesis tool and the validator client must use the same ranges (5.10).
 6. **"Active" means two things.** The attesting set for committees and totals, `is_active_validator` for everything else (4.9, 1 and 27). A wrong choice passes unit tests and fails only in vectors; run the epoch and sanity vectors on every commit that touches accessors.
-7. **Block size and verification.** A full mainnet block carries about 1.9 MB of signatures and up to 1,152 XMSS checks. Measure in A8 and O7; the verified-signature cache must hit for gossip-seen attestations.
+7. **Block size and verification.** A full mainnet block carries about 1.9 MB of signatures and up to 1,152 XMSS checks, about 14 ms on one core (5.9). Signing is the slower side: about 25 ms a signature, which bounds how many keys one validator client can sign for in a slot. O7 measures under load.
 8. **Gossip load.** Every node receives every single attestation (about 256 a slot on mainnet sizes, about 2 KB each). Fine for a devnet.
 9. **Heze catch-up** (U1–U4) touches master for every Heze network. If the team does it on master first, phase U shrinks to U5–U10.
 10. **Port drift.** The port sources follow upstream `pq` at an older commit and another protocol (3.3). A port that compiles is not thereby correct.
@@ -1067,19 +1067,29 @@ Ordered after M by default (decision b). U1–U4 change master's Heze (5.15) and
 ### 9.1 Commands
 
 ```bash
-# A worktree of the spec at the pin, leaving the main checkout on dc-pq-yolo
-git -C /Users/work/projects/consensus-specs fetch origin pq-orbit
-git -C /Users/work/projects/consensus-specs worktree add ../consensus-specs-pq-orbit 60cdd0746
+# The spec at the pin, in scratch space, leaving the main checkout on dc-pq-yolo
+SPEC=<scratch>/orbit
+mkdir -p $SPEC && git -C /Users/work/projects/consensus-specs archive 60cdd0746 | tar -x -C $SPEC
 
-# Build the executable spec and generate the PQ vectors
-cd /Users/work/projects/consensus-specs-pq-orbit
-make pyspec
-make test reftests=true fork=pq preset=minimal
+# Its own environment, then the executable spec (make pyspec needs uv)
+python3 -m venv <scratch>/venv-orbit
+<scratch>/venv-orbit/bin/pip install -e "${SPEC}[test]"
+(cd $SPEC && <scratch>/venv-orbit/bin/python -m pysetup.generate_specs --all-forks)
+
+# Regenerate the xmss module's known answers (--full-tree: minutes on every core)
+<scratch>/venv-orbit/bin/python -I infrastructure/xmss/src/test/resources/tech/pegasys/teku/xmss/gen_xmss_pruned_kat.py <spec commit>
+<scratch>/venv-orbit/bin/python -I infrastructure/xmss/src/test/resources/tech/pegasys/teku/xmss/gen_vrf_kat.py <spec commit> --full-tree
+
+# The VRF full-tree check through Teku (about 16 minutes)
+TEKU_XMSS_FULL_VRF_TREE=true ./gradlew :infrastructure:xmss:test --tests '*VrfTreeTest' --rerun
+
+# Generate the PQ vectors (needs uv in the environment)
+(cd $SPEC && make test reftests=true fork=pq preset=minimal)
 
 # Run them in Teku
 cd /Users/work/projects/teku-review
 ./gradlew :eth-reference-tests:referenceTest \
-  -Dteku.ref-test.root-dir=/Users/work/projects/consensus-specs-pq-orbit/reftests \
+  -Dteku.ref-test.root-dir=$SPEC/reftests \
   --tests 'tech.pegasys.teku.reference.pq.*'
 
 # What changed in the spec since the pin
