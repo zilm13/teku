@@ -24,7 +24,6 @@ import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import org.apache.tuweni.bytes.Bytes;
-import org.apache.tuweni.bytes.Bytes32;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -43,7 +42,7 @@ class XmssTest {
   private static UInt64 firstLeaf;
   private static UInt64 lastLeaf;
   private static UInt64 leafIndex;
-  private static Bytes32 message;
+  private static Bytes message;
   private static XmssSignature signature;
   // Shared by the tests
   private static XmssSigningKey signingKey;
@@ -56,7 +55,7 @@ class XmssTest {
     firstLeaf = UInt64.valueOf(kat.get("first_leaf_index").asLong());
     lastLeaf = UInt64.valueOf(kat.get("last_leaf_index").asLong());
     leafIndex = UInt64.valueOf(kat.get("leaf_index").asLong());
-    message = Bytes32.fromHexString(kat.get("message").asText());
+    message = Bytes.fromHexString(kat.get("message").asText());
     signature = XmssSignature.fromHexString(kat.get("signature").asText());
     signingKey = Xmss.loadSigningKey(secretKey, firstLeaf, lastLeaf);
   }
@@ -70,13 +69,16 @@ class XmssTest {
   void shouldVerifySpecKnownAnswer() throws Exception {
     final JsonNode kat = readJson("xmss_kat.json");
     final XmssPublicKey specPublicKey = XmssPublicKey.fromHexString(kat.get("pubkey").asText());
-    final Bytes32 specMessage = Bytes32.fromHexString(kat.get("message").asText());
+    final Bytes specMessage = Bytes.fromHexString(kat.get("message").asText());
     final XmssSignature specSignature = XmssSignature.fromHexString(kat.get("signature").asText());
 
     assertThat(specSignature.getLeafIndex())
         .isEqualTo(UInt64.valueOf(kat.get("leaf_index").asLong()));
     assertThat(Xmss.verify(specPublicKey, specMessage, specSignature)).isTrue();
-    assertThat(Xmss.verify(specPublicKey, Bytes32.ZERO, specSignature)).isFalse();
+    assertThat(
+            Xmss.verify(
+                specPublicKey, Bytes.wrap(new byte[XmssConstants.MESSAGE_SIZE]), specSignature))
+        .isFalse();
   }
 
   @Test
@@ -90,7 +92,7 @@ class XmssTest {
 
   @Test
   void shouldRejectWrongMessage() {
-    final Bytes32 otherMessage = Bytes32.wrap(message.not());
+    final Bytes otherMessage = message.not();
     assertThat(Xmss.verify(publicKey, otherMessage, signature)).isFalse();
   }
 
@@ -107,10 +109,24 @@ class XmssTest {
   }
 
   @Test
+  void shouldRefuseMessagesThatAreNot36Bytes() {
+    // A 32-byte root must be padded as compute_signing_root pads it
+    final Bytes root = message.slice(0, 32);
+    for (final Bytes wrongSize : List.of(root, Bytes.concatenate(message, Bytes.of(0)))) {
+      assertThatThrownBy(() -> signingKey.sign(leafIndex, wrongSize))
+          .isInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> Xmss.verify(publicKey, wrongSize, signature))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+    assertThat(Xmss.verify(publicKey, Bytes.concatenate(root, Bytes.wrap(new byte[4])), signature))
+        .isTrue();
+  }
+
+  @Test
   void leanXmssVerifierShouldVerify() {
     final XmssSignatureVerifier verifier = XmssSignatureVerifier.LEAN_XMSS;
     assertThat(verifier.verify(publicKey, message, signature)).isTrue();
-    assertThat(verifier.verify(publicKey, Bytes32.wrap(message.not()), signature)).isFalse();
+    assertThat(verifier.verify(publicKey, message.not(), signature)).isFalse();
   }
 
   @Test
@@ -132,8 +148,8 @@ class XmssTest {
 
   @Test
   void shouldRefuseALeafOutsideItsLeaves() {
-    final UInt64 first = UInt64.valueOf(100);
-    final UInt64 last = UInt64.valueOf(131);
+    final UInt64 first = firstLeaf.plus(100);
+    final UInt64 last = firstLeaf.plus(131);
     try (XmssSigningKey key = Xmss.loadSigningKey(secretKey, first, last)) {
       assertThat(Xmss.verify(key.getPublicKey(), message, key.sign(first, message))).isTrue();
       assertThat(Xmss.verify(key.getPublicKey(), message, key.sign(last, message))).isTrue();
@@ -155,7 +171,7 @@ class XmssTest {
 
   @Test
   void shouldSignTheSameFromSeveralThreads() throws Exception {
-    final List<UInt64> leaves = List.of(UInt64.valueOf(7), UInt64.valueOf(8), UInt64.valueOf(9));
+    final List<UInt64> leaves = List.of(firstLeaf.plus(7), firstLeaf.plus(8), firstLeaf.plus(9));
     final List<XmssSignature> expected = signAt(leaves);
 
     final Queue<List<XmssSignature>> signed = new ConcurrentLinkedQueue<>();
@@ -192,7 +208,7 @@ class XmssTest {
 
   @Test
   void shouldRefuseToSignOnceClosed() {
-    final XmssSigningKey key = Xmss.loadSigningKey(secretKey, firstLeaf, UInt64.valueOf(15));
+    final XmssSigningKey key = Xmss.loadSigningKey(secretKey, firstLeaf, firstLeaf.plus(15));
     key.close();
     assertThatThrownBy(() -> key.sign(leafIndex, message))
         .isInstanceOf(IllegalStateException.class);

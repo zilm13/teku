@@ -17,14 +17,13 @@ import static com.google.common.base.Preconditions.checkArgument;
 
 import java.util.Objects;
 import org.apache.tuweni.bytes.Bytes;
-import org.apache.tuweni.bytes.Bytes32;
 
-/** A leanXMSS public key: the tree's root (16 bytes) then the public parameter (16 bytes). */
+/** A leanXMSS public key, of {@link XmssConstants#PUBLIC_KEY_SIZE} bytes. */
 public final class XmssPublicKey {
 
-  private final Bytes32 bytes;
+  private final Bytes bytes;
 
-  private XmssPublicKey(final Bytes32 bytes) {
+  private XmssPublicKey(final Bytes bytes) {
     this.bytes = bytes;
   }
 
@@ -34,14 +33,14 @@ public final class XmssPublicKey {
         "Expected %s bytes for an XMSS public key but got %s",
         XmssConstants.PUBLIC_KEY_SIZE,
         bytes.size());
-    return new XmssPublicKey(Bytes32.wrap(bytes.toArray()));
+    return new XmssPublicKey(Bytes.wrap(bytes.toArray()));
   }
 
   public static XmssPublicKey fromHexString(final String hex) {
     return fromBytes(Bytes.fromHexString(hex));
   }
 
-  public Bytes32 toBytes() {
+  public Bytes toBytes() {
     return bytes;
   }
 

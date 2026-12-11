@@ -24,6 +24,15 @@ import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 class XmssValueTypesTest {
 
   @Test
+  void sizesShouldBeTheSpecs() {
+    // XMSSPubkey is Bytes36, XMSS_SIGNATURE_SIZE is 1894, and xmss_sign signs a Bytes36
+    assertThat(XmssConstants.PUBLIC_KEY_SIZE).isEqualTo(36);
+    assertThat(XmssConstants.SIGNATURE_SIZE).isEqualTo(1894);
+    assertThat(XmssConstants.MESSAGE_SIZE).isEqualTo(36);
+    assertThat(XmssConstants.SEED_SIZE).isEqualTo(32);
+  }
+
+  @Test
   void stubSignatureShouldBeTheSpecsConstant() {
     final XmssSignature stub = XmssSignature.stub();
     assertThat(stub.toBytes().toArrayUnsafe()).containsOnly((byte) 0x11);
@@ -110,16 +119,18 @@ class XmssValueTypesTest {
     final XmssSecretKey secretKey = XmssSecretKey.fromBytes(Bytes.wrap(rawSeed));
     rawPublicKey[0] = 7;
     rawSeed[0] = 7;
-    assertThat(publicKey.toBytes()).isEqualTo(Bytes32.ZERO);
+    assertThat(publicKey.toBytes()).isEqualTo(Bytes.wrap(new byte[XmssConstants.PUBLIC_KEY_SIZE]));
     assertThat(secretKey.toBytes()).isEqualTo(Bytes32.ZERO);
   }
 
   @Test
   void publicKeyShouldHaveValueSemantics() {
-    final Bytes32 bytes = Bytes32.fromHexString("0x" + "01".repeat(32));
+    final Bytes bytes = Bytes.fromHexString("0x" + "01".repeat(XmssConstants.PUBLIC_KEY_SIZE));
     final XmssPublicKey publicKey = XmssPublicKey.fromBytes(bytes);
     assertValueSemantics(
-        publicKey, XmssPublicKey.fromBytes(bytes), XmssPublicKey.fromBytes(Bytes32.ZERO));
+        publicKey,
+        XmssPublicKey.fromBytes(bytes),
+        XmssPublicKey.fromBytes(Bytes.wrap(new byte[XmssConstants.PUBLIC_KEY_SIZE])));
     assertThat(publicKey).hasToString(bytes.toHexString());
   }
 

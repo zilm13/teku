@@ -13,7 +13,7 @@
 
 package tech.pegasys.teku.xmss;
 
-import org.apache.tuweni.bytes.Bytes32;
+import org.apache.tuweni.bytes.Bytes;
 
 /** How leanXMSS signatures are checked. Whoever checks them is given one of these. */
 @FunctionalInterface
@@ -25,5 +25,5 @@ public interface XmssSignatureVerifier {
   XmssSignatureVerifier NOOP = (publicKey, message, signature) -> true;
 
   /** True only if {@code signature} signs {@code message}, at whichever leaf it carries. */
-  boolean verify(XmssPublicKey publicKey, Bytes32 message, XmssSignature signature);
+  boolean verify(XmssPublicKey publicKey, Bytes message, XmssSignature signature);
 }

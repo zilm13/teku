@@ -13,6 +13,9 @@
 
 package tech.pegasys.teku.xmss;
 
+import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.base.Preconditions.checkState;
+
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
@@ -23,21 +26,21 @@ import org.ethereum.leanpq.VrfKey;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 
 /**
- * A validator's VRF tree, which the spec derives from a secret seed: a Merkle tree with a leaf for
- * each slot, committing to the seed's secret for that slot. Its root is the validator's VRF root,
- * and its proof for a slot is the validator's RANDAO reveal there.
+ * A validator's VRF tree, which the spec derives from a secret seed: a Merkle tree hashed with
+ * SHAKE256, with a leaf for each slot committing to the seed's secret for that slot. Its root is
+ * the validator's VRF root, and its proof for a slot is the validator's RANDAO reveal there.
  *
- * <p>Deriving a tree hashes every slot on one thread, which takes many minutes. Its cache holds no
- * secret and loads in milliseconds. Close the tree when done.
+ * <p>Deriving a full tree hashes every one of its 2^32 slots, which takes minutes. Its cache holds
+ * no secret and loads in milliseconds. Close the tree when done.
  */
 public final class VrfTree implements AutoCloseable {
 
   private final VrfKey key;
-  private final Bytes32 root;
+  private final Bytes root;
 
   private VrfTree(final VrfKey key) {
     this.key = key;
-    this.root = Bytes32.wrap(key.root());
+    this.root = Bytes.wrap(key.root());
   }
 
   /**
@@ -47,9 +50,11 @@ public final class VrfTree implements AutoCloseable {
     return new VrfTree(VrfKey.fromSeed(seed.toArray()));
   }
 
-  // A tree with leaves for some of the slots only. Its root is not compute_vrf_root's
-  static VrfTree derive(final Bytes32 seed, final long firstSlot, final long endSlot) {
-    return new VrfTree(VrfKey.fromSeedPruned(seed.toArray(), firstSlot, endSlot));
+  // A tree with leaves for the slots firstSlot to lastSlot only. Its root is not compute_vrf_root's
+  static VrfTree derive(final Bytes32 seed, final long firstSlot, final long lastSlot) {
+    checkArgument(
+        0 <= firstSlot && firstSlot <= lastSlot, "VRF slots %s to %s", firstSlot, lastSlot);
+    return new VrfTree(VrfKey.fromSeedPruned(seed.toArray(), firstSlot, lastSlot));
   }
 
   /**
@@ -57,7 +62,10 @@ public final class VrfTree implements AutoCloseable {
    * is of this seed and leads to {@code root}.
    */
   public static Optional<VrfTree> fromCache(
-      final Bytes32 seed, final Bytes32 root, final Bytes cache) {
+      final Bytes32 seed, final Bytes root, final Bytes cache) {
+    if (root.size() != Vrf.NODE_SIZE) {
+      return Optional.empty();
+    }
     try {
       return Optional.of(
           new VrfTree(
@@ -67,12 +75,13 @@ public final class VrfTree implements AutoCloseable {
     }
   }
 
-  public Bytes32 getRoot() {
+  /** The spec's VRF root of this tree, 36 bytes. */
+  public Bytes getRoot() {
     return root;
   }
 
   /** The spec's compute_vrf_proof: the secret for {@code slot}, then its leaf's Merkle branch. */
-  public List<Bytes32> computeProof(final UInt64 slot) {
+  public List<Bytes> computeProof(final UInt64 slot) {
     final Bytes proof;
     try {
       proof = Bytes.wrap(key.proof(slot.longValue()));
@@ -80,8 +89,13 @@ public final class VrfTree implements AutoCloseable {
       throw new IllegalArgumentException(
           "No VRF proof for slot " + slot + ": " + e.getMessage(), e);
     }
+    checkState(
+        proof.size() == Vrf.PROOF_LENGTH * Vrf.NODE_SIZE,
+        "Expected a VRF proof of %s bytes but got %s",
+        Vrf.PROOF_LENGTH * Vrf.NODE_SIZE,
+        proof.size());
     return IntStream.range(0, Vrf.PROOF_LENGTH)
-        .mapToObj(i -> Bytes32.wrap(proof.slice(i * Bytes32.SIZE, Bytes32.SIZE)))
+        .mapToObj(i -> proof.slice(i * Vrf.NODE_SIZE, Vrf.NODE_SIZE))
         .toList();
   }
 

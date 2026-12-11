@@ -13,14 +13,15 @@
 
 package tech.pegasys.teku.xmss;
 
+import static com.google.common.base.Preconditions.checkArgument;
+
 import java.util.Optional;
 import org.apache.tuweni.bytes.Bytes;
-import org.apache.tuweni.bytes.Bytes32;
 import org.ethereum.leanpq.LeanPq;
 import org.ethereum.leanpq.LeanPqException;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 
-/** leanXMSS signing and verification, backed by leanVM through the lean-pq bindings. */
+/** leanXMSS signing and verification, through the lean-pq bindings. */
 public final class Xmss {
 
   private Xmss() {}
@@ -53,9 +54,13 @@ public final class Xmss {
     }
   }
 
-  /** The spec's xmss_verify: {@code signature} verifies at the leaf it carries, whichever it is. */
+  /**
+   * The spec's xmss_verify: {@code signature} verifies at the leaf it carries, whichever it is.
+   * {@code message} is the 36 bytes the spec signs, never a 32-byte root.
+   */
   public static boolean verify(
-      final XmssPublicKey publicKey, final Bytes32 message, final XmssSignature signature) {
+      final XmssPublicKey publicKey, final Bytes message, final XmssSignature signature) {
+    checkMessage(message);
     try {
       return LeanPq.xmssVerify(
           publicKey.toBytes().toArrayUnsafe(),
@@ -64,5 +69,13 @@ public final class Xmss {
     } catch (final LeanPqException e) {
       return false;
     }
+  }
+
+  static void checkMessage(final Bytes message) {
+    checkArgument(
+        message.size() == XmssConstants.MESSAGE_SIZE,
+        "Expected %s bytes for an XMSS message but got %s",
+        XmssConstants.MESSAGE_SIZE,
+        message.size());
   }
 }

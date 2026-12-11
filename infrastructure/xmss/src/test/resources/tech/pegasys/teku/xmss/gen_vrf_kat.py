@@ -1,17 +1,22 @@
 """
 Writes vrf_kat.json, the VRF known answers that VrfTreeTest checks against, next to this file.
 
-Run it with the interpreter that `make pyspec` set up in the consensus-specs checkout, at the
-commit docs/pqdc/pqdc-plan.md pins:
+Run it with a Python environment that has the consensus-specs package installed at the commit
+docs/pq-fast/pq-fast-plan.md pins, and pass that commit:
 
-    <consensus-specs>/.venv/bin/python gen_vrf_kat.py
+    python gen_vrf_kat.py <spec commit> [--full-tree]
+
+--full-tree adds the root of one full tree, hashed with the spec's rules on every core: 2^33
+SHAKE256 calls, a few minutes on 14 cores.
 """
 
 import json
-import subprocess
+import sys
+from hashlib import shake_256
+from multiprocessing import Pool, cpu_count
 from pathlib import Path
 
-from eth_consensus_specs.eip8453 import minimal as spec
+from eth_consensus_specs.pq import minimal as spec
 from eth_consensus_specs.test.helpers import keys
 
 VALIDATOR_INDEX = 3
@@ -21,6 +26,14 @@ SEED = bytes.fromhex("07" * 32)
 DERIVED_SLOTS = [5, 2 ** int(spec.VRF_TREE_DEPTH) - 1]
 # compute_vrf_node hashes 2**height leaves, so only the lowest siblings are affordable
 DERIVED_HEIGHTS = 6
+
+SECRET_DOMAIN = bytes(spec.VRF_SECRET_DOMAIN)
+LEAF_DOMAIN = bytes(spec.VRF_LEAF_DOMAIN)
+BATCH_SIZE = int(spec.VRF_SECRET_BATCH_SIZE)
+BATCH_HEIGHT = BATCH_SIZE.bit_length() - 1
+DEPTH = int(spec.VRF_TREE_DEPTH)
+# The full tree is hashed as 2**SPLIT_HEIGHT subtrees, one task each
+SPLIT_HEIGHT = 8
 
 
 def to_hex(value):
@@ -41,13 +54,57 @@ def derived(slot):
     }
 
 
+def shake256(data):
+    return shake_256(data).digest(36)
+
+
+def parents(nodes):
+    return [shake256(nodes[i] + nodes[i + 1]) for i in range(0, len(nodes), 2)]
+
+
+def batch_node(seed, batch):
+    """compute_vrf_node at the height of a batch of secrets, from one SHAKE256 stream."""
+    secrets = shake_256(SECRET_DOMAIN + seed + batch.to_bytes(8, "little")).digest(36 * BATCH_SIZE)
+    first = batch * BATCH_SIZE
+    nodes = [
+        shake256(LEAF_DOMAIN + secrets[36 * i : 36 * i + 36] + (first + i).to_bytes(8, "little"))
+        for i in range(BATCH_SIZE)
+    ]
+    while len(nodes) > 1:
+        nodes = parents(nodes)
+    return nodes[0]
+
+
+def node(seed, height, index):
+    """compute_vrf_node for heights from a batch up, without its recursion."""
+    nodes = [
+        batch_node(seed, batch)
+        for batch in range(index << (height - BATCH_HEIGHT), (index + 1) << (height - BATCH_HEIGHT))
+    ]
+    while len(nodes) > 1:
+        nodes = parents(nodes)
+    return nodes[0]
+
+
+def subtree(index):
+    return node(SEED, DEPTH - SPLIT_HEIGHT, index)
+
+
+def full_tree_root():
+    # The form used here against the spec's own function, where that is affordable
+    for height, index in ((BATCH_HEIGHT, 0), (BATCH_HEIGHT, 3), (BATCH_HEIGHT + 2, 1)):
+        expected = spec.compute_vrf_node(spec.Bytes32(SEED), spec.Uint64(height), spec.Uint64(index))
+        assert node(SEED, height, index) == bytes(expected), (height, index)
+    with Pool(cpu_count()) as pool:
+        nodes = pool.map(subtree, range(2**SPLIT_HEIGHT))
+    while len(nodes) > 1:
+        nodes = parents(nodes)
+    return nodes[0]
+
+
 def main():
-    # The commit of the checkout that the spec was imported from
-    commit = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=Path(spec.__file__).parent, text=True
-    ).strip()
     kat = {
-        "spec_commit": commit,
+        "spec_commit": sys.argv[1],
         # The placeholder tree of the spec's test helpers, which passes is_valid_vrf_proof
         "helper_tree": {
             "root": to_hex(keys.get_vrf_root(VALIDATOR_INDEX)),
@@ -60,6 +117,9 @@ def main():
             "slots": [derived(slot) for slot in DERIVED_SLOTS],
         },
     }
+    if "--full-tree" in sys.argv[2:]:
+        # compute_vrf_root of the same seed
+        kat["full_tree"] = {"seed": to_hex(SEED), "root": to_hex(full_tree_root())}
     with open(Path(__file__).with_name("vrf_kat.json"), "w") as file:
         json.dump(kat, file, indent=2)
         file.write("\n")

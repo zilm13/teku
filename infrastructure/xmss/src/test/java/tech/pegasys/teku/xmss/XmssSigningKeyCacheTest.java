@@ -29,7 +29,8 @@ class XmssSigningKeyCacheTest {
 
   private static final XmssSecretKey SECRET_KEY =
       XmssSecretKey.fromBytes(Bytes32.fromHexString("0x" + "07".repeat(32)));
-  private static final Bytes32 MESSAGE = Bytes32.fromHexString("0x" + "ab".repeat(32));
+  private static final Bytes MESSAGE =
+      Bytes.fromHexString("0x" + "ab".repeat(XmssConstants.MESSAGE_SIZE));
   private static final UInt64 FIRST_LEAF = UInt64.valueOf(1000);
   private static final UInt64 LAST_LEAF = UInt64.valueOf(1999);
 

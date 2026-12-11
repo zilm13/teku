@@ -17,7 +17,6 @@ import static com.google.common.base.Preconditions.checkArgument;
 
 import java.util.Optional;
 import org.apache.tuweni.bytes.Bytes;
-import org.apache.tuweni.bytes.Bytes32;
 import org.ethereum.leanpq.LeanPqException;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 
@@ -94,7 +93,9 @@ public final class XmssSigningKey implements AutoCloseable {
     return Bytes.wrap(key.cacheToBytes());
   }
 
-  public XmssSignature sign(final UInt64 leafIndex, final Bytes32 message) {
+  /** Signs the 36-byte {@code message} at {@code leafIndex}, which must be in the key's range. */
+  public XmssSignature sign(final UInt64 leafIndex, final Bytes message) {
+    Xmss.checkMessage(message);
     checkArgument(
         leafIndex.isGreaterThanOrEqualTo(firstLeafIndex)
             && leafIndex.isLessThanOrEqualTo(lastLeafIndex),

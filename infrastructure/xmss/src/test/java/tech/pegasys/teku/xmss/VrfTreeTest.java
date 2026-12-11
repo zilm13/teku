@@ -27,6 +27,7 @@ import org.apache.tuweni.bytes.MutableBytes;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 
 /** Checks the VRF tree and verifier against the spec's values in {@code vrf_kat.json}. */
@@ -45,7 +46,7 @@ class VrfTreeTest {
       kat = new ObjectMapper().readTree(in);
     }
     seed = Bytes32.fromHexString(kat.get("derived").get("seed").asText());
-    tree = VrfTree.derive(seed, 0, SLOTS);
+    tree = VrfTree.derive(seed, 0, SLOTS - 1);
   }
 
   @AfterAll
@@ -56,17 +57,17 @@ class VrfTreeTest {
   @Test
   void shouldVerifyTheSpecHelpersProof() {
     final JsonNode helper = kat.get("helper_tree");
-    final Bytes32 root = Bytes32.fromHexString(helper.get("root").asText());
+    final Bytes root = Bytes.fromHexString(helper.get("root").asText());
     final UInt64 slot = UInt64.valueOf(helper.get("slot").asLong());
-    final List<Bytes32> proof = bytes32List(helper.get("proof"));
+    final List<Bytes> proof = nodeList(helper.get("proof"));
 
-    assertThat(proof).hasSize(Vrf.PROOF_LENGTH);
+    assertThat(proof).hasSize(Vrf.PROOF_LENGTH).allSatisfy(node -> assertNodeSize(node));
     assertThat(Vrf.verify(root, slot, proof)).isTrue();
     assertThat(Vrf.verify(root, slot.plus(1), proof)).isFalse();
-    assertThat(Vrf.verify(flipBit(root), slot, proof)).isFalse();
+    assertThat(Vrf.verify(flipLastBit(root), slot, proof)).isFalse();
     for (int i = 0; i < proof.size(); i++) {
-      final List<Bytes32> tampered = new ArrayList<>(proof);
-      tampered.set(i, flipBit(proof.get(i)));
+      final List<Bytes> tampered = new ArrayList<>(proof);
+      tampered.set(i, flipLastBit(proof.get(i)));
       assertThat(Vrf.verify(root, slot, tampered)).isFalse();
     }
   }
@@ -80,17 +81,16 @@ class VrfTreeTest {
 
     for (final JsonNode derived : slots) {
       final UInt64 slot = UInt64.valueOf(derived.get("slot").asLong());
-      final List<Bytes32> siblings = bytes32List(derived.get("siblings"));
+      final List<Bytes> siblings = nodeList(derived.get("siblings"));
       // The siblings that cover only slots of a small tree around the slot
       assertThat(1L << siblings.size()).isEqualTo(SLOTS);
       final long firstSlot = slot.longValue() - slot.longValue() % SLOTS;
 
-      try (VrfTree around = VrfTree.derive(seed, firstSlot, firstSlot + SLOTS)) {
-        final List<Bytes32> proof = around.computeProof(slot);
+      try (VrfTree around = VrfTree.derive(seed, firstSlot, firstSlot + SLOTS - 1)) {
+        final List<Bytes> proof = around.computeProof(slot);
 
-        assertThat(proof).hasSize(Vrf.PROOF_LENGTH);
-        assertThat(proof.getFirst())
-            .isEqualTo(Bytes32.fromHexString(derived.get("secret").asText()));
+        assertThat(proof).hasSize(Vrf.PROOF_LENGTH).allSatisfy(node -> assertNodeSize(node));
+        assertThat(proof.getFirst()).isEqualTo(Bytes.fromHexString(derived.get("secret").asText()));
         assertThat(proof.subList(1, 1 + siblings.size())).isEqualTo(siblings);
         assertThat(Vrf.verify(around.getRoot(), slot, proof)).isTrue();
       }
@@ -98,9 +98,28 @@ class VrfTreeTest {
   }
 
   @Test
+  @EnabledIfEnvironmentVariable(named = "TEKU_XMSS_FULL_VRF_TREE", matches = "true")
+  void fullTreeHasTheRootTheSpecComputes() {
+    // Hashes all 2^32 slots: minutes, so only run on request
+    final JsonNode full = kat.get("full_tree");
+    assertThat(Bytes32.fromHexString(full.get("seed").asText())).isEqualTo(seed);
+    try (VrfTree fullTree = VrfTree.derive(seed)) {
+      assertThat(fullTree.getRoot()).isEqualTo(Bytes.fromHexString(full.get("root").asText()));
+      for (final JsonNode derived : kat.get("derived").get("slots")) {
+        final UInt64 slot = UInt64.valueOf(derived.get("slot").asLong());
+        final List<Bytes> proof = fullTree.computeProof(slot);
+        final List<Bytes> siblings = nodeList(derived.get("siblings"));
+        assertThat(proof.getFirst()).isEqualTo(Bytes.fromHexString(derived.get("secret").asText()));
+        assertThat(proof.subList(1, 1 + siblings.size())).isEqualTo(siblings);
+        assertThat(Vrf.verify(fullTree.getRoot(), slot, proof)).isTrue();
+      }
+    }
+  }
+
+  @Test
   void proofOpensOnlyItsSlotUnderTheRoot() {
     for (final long slot : new long[] {0, 5, SLOTS - 1}) {
-      final List<Bytes32> proof = tree.computeProof(UInt64.valueOf(slot));
+      final List<Bytes> proof = tree.computeProof(UInt64.valueOf(slot));
       assertThat(Vrf.verify(tree.getRoot(), UInt64.valueOf(slot), proof)).isTrue();
       assertThat(Vrf.verify(tree.getRoot(), UInt64.valueOf(slot ^ 1), proof)).isFalse();
     }
@@ -108,7 +127,7 @@ class VrfTreeTest {
 
   @Test
   void verifyRejectsAProofOfAnotherLengthOrASlotBeyondTheTree() {
-    final List<Bytes32> proof = tree.computeProof(UInt64.valueOf(5));
+    final List<Bytes> proof = tree.computeProof(UInt64.valueOf(5));
 
     assertThat(Vrf.verify(tree.getRoot(), UInt64.valueOf(5), proof.subList(0, proof.size() - 1)))
         .isFalse();
@@ -119,11 +138,33 @@ class VrfTreeTest {
   }
 
   @Test
+  void verifyRejectsNodesOfAnotherSize() {
+    final List<Bytes> proof = tree.computeProof(UInt64.valueOf(5));
+
+    assertThat(Vrf.verify(tree.getRoot().slice(0, 32), UInt64.valueOf(5), proof)).isFalse();
+    // Two wrong sizes that together have the right length
+    final List<Bytes> resized = new ArrayList<>(proof);
+    resized.set(1, proof.get(1).slice(0, Vrf.NODE_SIZE - 1));
+    resized.set(2, Bytes.concatenate(proof.get(2), Bytes.of(0)));
+    assertThat(Vrf.verify(tree.getRoot(), UInt64.valueOf(5), resized)).isFalse();
+  }
+
+  @Test
   void treeHasNoProofForASlotWithoutALeaf() {
     assertThatThrownBy(() -> tree.computeProof(UInt64.valueOf(SLOTS)))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> tree.computeProof(UInt64.MAX_VALUE))
         .isInstanceOf(IllegalArgumentException.class);
+    try (VrfTree later = VrfTree.derive(seed, SLOTS, 2 * SLOTS - 1)) {
+      assertThatThrownBy(() -> later.computeProof(UInt64.valueOf(SLOTS - 1)))
+          .isInstanceOf(IllegalArgumentException.class);
+      assertThat(
+              Vrf.verify(
+                  later.getRoot(),
+                  UInt64.valueOf(SLOTS),
+                  later.computeProof(UInt64.valueOf(SLOTS))))
+          .isTrue();
+    }
   }
 
   @Test
@@ -142,8 +183,9 @@ class VrfTreeTest {
   void cacheOnlyLoadsForItsSeedAndRoot() {
     final Bytes cache = tree.cacheToBytes();
 
-    assertThat(VrfTree.fromCache(flipBit(seed), tree.getRoot(), cache)).isEmpty();
-    assertThat(VrfTree.fromCache(seed, flipBit(tree.getRoot()), cache)).isEmpty();
+    assertThat(VrfTree.fromCache(Bytes32.wrap(flipLastBit(seed)), tree.getRoot(), cache)).isEmpty();
+    assertThat(VrfTree.fromCache(seed, flipLastBit(tree.getRoot()), cache)).isEmpty();
+    assertThat(VrfTree.fromCache(seed, tree.getRoot().slice(0, 32), cache)).isEmpty();
     assertThat(VrfTree.fromCache(seed, tree.getRoot(), flipLastBit(cache))).isEmpty();
     assertThat(VrfTree.fromCache(seed, tree.getRoot(), cache.slice(0, cache.size() - 1))).isEmpty();
     assertThat(VrfTree.fromCache(seed, tree.getRoot(), Bytes.EMPTY)).isEmpty();
@@ -152,21 +194,27 @@ class VrfTreeTest {
   @Test
   void rootDependsOnTheSlotsWithALeaf() {
     // Why a validator's tree must cover every slot: fewer leaves give another root
-    try (VrfTree smaller = VrfTree.derive(seed, 0, SLOTS / 2)) {
+    try (VrfTree smaller = VrfTree.derive(seed, 0, SLOTS / 2 - 1)) {
       assertThat(smaller.getRoot()).isNotEqualTo(tree.getRoot());
       assertThat(smaller.computeProof(UInt64.valueOf(5)).getFirst())
           .isEqualTo(tree.computeProof(UInt64.valueOf(5)).getFirst());
     }
   }
 
-  private static List<Bytes32> bytes32List(final JsonNode array) {
-    final List<Bytes32> values = new ArrayList<>();
-    array.forEach(value -> values.add(Bytes32.fromHexString(value.asText())));
-    return values;
+  @Test
+  void shouldRefuseARangeInTheWrongOrder() {
+    assertThatThrownBy(() -> VrfTree.derive(seed, SLOTS, SLOTS - 1))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
-  private static Bytes32 flipBit(final Bytes32 bytes) {
-    return Bytes32.wrap(flipLastBit(bytes));
+  private static void assertNodeSize(final Bytes node) {
+    assertThat(node.size()).isEqualTo(Vrf.NODE_SIZE);
+  }
+
+  private static List<Bytes> nodeList(final JsonNode array) {
+    final List<Bytes> values = new ArrayList<>();
+    array.forEach(value -> values.add(Bytes.fromHexString(value.asText())));
+    return values;
   }
 
   private static Bytes flipLastBit(final Bytes bytes) {
