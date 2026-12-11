@@ -15,7 +15,7 @@ package tech.pegasys.teku.xmss;
 
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 
-/** Sizes and switches for leanXMSS, the hash-based signature scheme. */
+/** Sizes of leanXMSS, the hash-based signature scheme. */
 public final class XmssConstants {
 
   public static final int PUBLIC_KEY_SIZE = 32;
@@ -27,17 +27,5 @@ public final class XmssConstants {
 
   public static final UInt64 MAX_LEAF_INDEX = UInt64.valueOf(0xFFFFFFFFL);
 
-  // Tests only: when set, verification accepts every signature
-  @SuppressWarnings("NonFinalStaticField")
-  public static boolean verificationDisabled = false;
-
   private XmssConstants() {}
-
-  public static void disableXmssVerification() {
-    verificationDisabled = true;
-  }
-
-  public static void enableXmssVerification() {
-    verificationDisabled = false;
-  }
 }
