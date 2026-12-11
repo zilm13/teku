@@ -24,11 +24,9 @@ import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 class XmssValueTypesTest {
 
   @Test
-  void stubSignatureShouldCarryItsLeafIndexLittleEndian() {
-    final XmssSignature stub = XmssSignature.stub(UInt64.valueOf(0x01020304L));
-    assertThat(stub.toBytes().slice(0, 4)).isEqualTo(Bytes.fromHexString("0x04030201"));
-    assertThat(stub.toBytes().slice(4).toArrayUnsafe()).containsOnly((byte) 0x11);
-    assertThat(stub.getLeafIndex()).isEqualTo(UInt64.valueOf(0x01020304L));
+  void stubSignatureShouldBeTheSpecsConstant() {
+    final XmssSignature stub = XmssSignature.stub();
+    assertThat(stub.toBytes().toArrayUnsafe()).containsOnly((byte) 0x11);
     assertThat(stub.toBytes().size()).isEqualTo(XmssConstants.SIGNATURE_SIZE);
   }
 
@@ -42,9 +40,8 @@ class XmssValueTypesTest {
 
   @Test
   void leafIndexShouldBeReadAsUnsigned() {
-    final XmssSignature stub = XmssSignature.stub(XmssConstants.MAX_LEAF_INDEX);
-    assertThat(stub.toBytes().slice(0, 4)).isEqualTo(Bytes.fromHexString("0xffffffff"));
-    assertThat(stub.getLeafIndex()).isEqualTo(UInt64.valueOf(0xFFFFFFFFL));
+    final XmssSignature signature = signatureAtLeaf("0xffffffff");
+    assertThat(signature.getLeafIndex()).isEqualTo(UInt64.valueOf(0xFFFFFFFFL));
   }
 
   @Test
@@ -53,13 +50,12 @@ class XmssValueTypesTest {
     assertThat(empty.toBytes()).isEqualTo(Bytes.wrap(new byte[XmssConstants.SIGNATURE_SIZE]));
     assertThat(empty.isEmpty()).isTrue();
     assertThat(empty.getLeafIndex()).isEqualTo(UInt64.ZERO);
-    assertThat(XmssSignature.stub(UInt64.ZERO).isEmpty()).isFalse();
+    assertThat(XmssSignature.stub().isEmpty()).isFalse();
   }
 
-  @Test
-  void stubShouldRejectLeafIndexAboveUint32() {
-    assertThatThrownBy(() -> XmssSignature.stub(XmssConstants.MAX_LEAF_INDEX.plus(1)))
-        .isInstanceOf(IllegalArgumentException.class);
+  private static XmssSignature signatureAtLeaf(final String leafBytes) {
+    final Bytes body = Bytes.wrap(new byte[XmssConstants.SIGNATURE_SIZE - 4]);
+    return XmssSignature.fromBytes(Bytes.concatenate(Bytes.fromHexString(leafBytes), body));
   }
 
   @Test
@@ -129,9 +125,8 @@ class XmssValueTypesTest {
 
   @Test
   void signatureShouldHaveValueSemantics() {
-    final XmssSignature signature = XmssSignature.stub(UInt64.valueOf(5));
-    assertValueSemantics(
-        signature, XmssSignature.stub(UInt64.valueOf(5)), XmssSignature.stub(UInt64.valueOf(6)));
+    final XmssSignature signature = signatureAtLeaf("0x05000000");
+    assertValueSemantics(signature, signatureAtLeaf("0x05000000"), signatureAtLeaf("0x06000000"));
     assertThat(signature.toString()).contains("leafIndex=5");
   }
 

@@ -14,7 +14,6 @@
 package tech.pegasys.teku.xmss;
 
 import org.apache.tuweni.bytes.Bytes32;
-import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 
 /** How leanXMSS signatures are checked. Whoever checks them is given one of these. */
 @FunctionalInterface
@@ -23,9 +22,8 @@ public interface XmssSignatureVerifier {
   XmssSignatureVerifier LEAN_XMSS = Xmss::verify;
 
   /** Accepts every signature, as the spec does while XMSS is inactive. */
-  XmssSignatureVerifier NOOP = (publicKey, leafIndex, message, signature) -> true;
+  XmssSignatureVerifier NOOP = (publicKey, message, signature) -> true;
 
-  /** True only if {@code signature} signs {@code message} at {@code leafIndex}. */
-  boolean verify(
-      XmssPublicKey publicKey, UInt64 leafIndex, Bytes32 message, XmssSignature signature);
+  /** True only if {@code signature} signs {@code message}, at whichever leaf it carries. */
+  boolean verify(XmssPublicKey publicKey, Bytes32 message, XmssSignature signature);
 }
