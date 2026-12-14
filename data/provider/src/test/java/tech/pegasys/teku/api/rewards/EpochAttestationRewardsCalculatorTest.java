@@ -34,6 +34,7 @@ import tech.pegasys.teku.spec.TestSpecFactory;
 import tech.pegasys.teku.spec.config.SpecConfig;
 import tech.pegasys.teku.spec.datastructures.state.Validator;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
+import tech.pegasys.teku.spec.logic.common.helpers.MiscHelpers;
 import tech.pegasys.teku.spec.logic.common.statetransition.epoch.EpochProcessor;
 import tech.pegasys.teku.spec.logic.common.statetransition.epoch.RewardAndPenalty.RewardComponent;
 import tech.pegasys.teku.spec.logic.common.statetransition.epoch.RewardAndPenaltyDeltas;
@@ -54,6 +55,7 @@ class EpochAttestationRewardsCalculatorTest {
       mock(BeaconStateAccessorsAltair.class);
   private final SpecConfig specConfig = mock(SpecConfig.class);
   private final ValidatorStatusFactory validatorStatusFactory = mock(ValidatorStatusFactory.class);
+  private final MiscHelpers miscHelpers = spec.getGenesisSpec().miscHelpers();
   private EpochAttestationRewardsCalculator calculator;
 
   @BeforeEach
@@ -62,6 +64,7 @@ class EpochAttestationRewardsCalculatorTest {
     when(specVersion.getValidatorStatusFactory()).thenReturn(validatorStatusFactory);
     when(specVersion.beaconStateAccessors()).thenReturn(beaconStateAccessorsAltair);
     when(specVersion.getConfig()).thenReturn(specConfig);
+    when(specVersion.miscHelpers()).thenReturn(miscHelpers);
   }
 
   /*

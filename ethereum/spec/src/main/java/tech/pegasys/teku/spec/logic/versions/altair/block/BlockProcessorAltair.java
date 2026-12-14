@@ -19,7 +19,6 @@ import static tech.pegasys.teku.spec.constants.IncentivizationWeights.WEIGHT_DEN
 import static tech.pegasys.teku.spec.constants.ParticipationFlags.TIMELY_HEAD_FLAG_INDEX;
 import static tech.pegasys.teku.spec.constants.ParticipationFlags.TIMELY_SOURCE_FLAG_INDEX;
 import static tech.pegasys.teku.spec.constants.ParticipationFlags.TIMELY_TARGET_FLAG_INDEX;
-import static tech.pegasys.teku.spec.logic.versions.altair.helpers.MiscHelpersAltair.PARTICIPATION_FLAG_WEIGHTS;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -180,6 +179,7 @@ public class BlockProcessorAltair extends AbstractBlockProcessor {
     // track the weight for pending builder payment
     UInt64 builderPaymentWeightDelta = UInt64.ZERO;
 
+    final List<UInt64> participationFlagWeights = miscHelpersAltair.getParticipationFlagWeights();
     UInt64 proposerRewardNumerator = UInt64.ZERO;
     final List<UInt64> attestingIndices =
         indexedAttestationProvider.getIndexedAttestation(attestation).attestingIndices();
@@ -188,8 +188,8 @@ public class BlockProcessorAltair extends AbstractBlockProcessor {
       final byte previousParticipationFlags = epochParticipation.get(index).get();
       byte newParticipationFlags = 0;
       final UInt64 baseReward = beaconStateAccessorsAltair.getBaseReward(state, index);
-      for (int flagIndex = 0; flagIndex < PARTICIPATION_FLAG_WEIGHTS.size(); flagIndex++) {
-        final UInt64 weight = PARTICIPATION_FLAG_WEIGHTS.get(flagIndex);
+      for (int flagIndex = 0; flagIndex < participationFlagWeights.size(); flagIndex++) {
+        final UInt64 weight = participationFlagWeights.get(flagIndex);
 
         if (participationFlagIndices.contains(flagIndex)
             && !miscHelpersAltair.hasFlag(previousParticipationFlags, flagIndex)) {

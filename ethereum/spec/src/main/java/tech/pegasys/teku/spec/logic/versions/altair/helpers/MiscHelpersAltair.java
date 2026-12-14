@@ -24,7 +24,7 @@ import tech.pegasys.teku.spec.logic.common.helpers.MiscHelpers;
 
 public class MiscHelpersAltair extends MiscHelpers {
 
-  public static final List<UInt64> PARTICIPATION_FLAG_WEIGHTS =
+  private static final List<UInt64> PARTICIPATION_FLAG_WEIGHTS =
       List.of(
           IncentivizationWeights.TIMELY_SOURCE_WEIGHT,
           IncentivizationWeights.TIMELY_TARGET_WEIGHT,
@@ -60,6 +60,14 @@ public class MiscHelpersAltair extends MiscHelpers {
   public boolean hasFlag(final byte participationFlags, final int flagIndex) {
     final int flag = indexToFlag(flagIndex);
     return (participationFlags & flag) == flag;
+  }
+
+  /**
+   * PARTICIPATION_FLAG_WEIGHTS, indexed by participation flag. A fork that changes the weights
+   * overrides this.
+   */
+  public List<UInt64> getParticipationFlagWeights() {
+    return PARTICIPATION_FLAG_WEIGHTS;
   }
 
   @Override
