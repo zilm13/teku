@@ -28,7 +28,7 @@ public final class Xmss {
 
   /**
    * Builds {@code secretKey} over the leaves {@code firstLeafIndex} to {@code lastLeafIndex}, both
-   * included, for signing there. Building takes about a second for every 60,000 leaves, and the
+   * included, for signing there. Building takes about a second for every 50,000 leaves, and the
    * public key depends on the range. The caller must close the returned key.
    */
   public static XmssSigningKey loadSigningKey(
@@ -56,7 +56,7 @@ public final class Xmss {
 
   /**
    * The spec's xmss_verify: {@code signature} verifies at the leaf it carries, whichever it is.
-   * {@code message} is the 36 bytes the spec signs, never a 32-byte root.
+   * {@code message} is the 40 bytes the spec signs, never a 32-byte root.
    */
   public static boolean verify(
       final XmssPublicKey publicKey, final Bytes message, final XmssSignature signature) {
