@@ -16,6 +16,7 @@ package tech.pegasys.teku.infrastructure.crypto;
 import java.security.MessageDigest;
 import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
+import org.bouncycastle.crypto.digests.SHAKEDigest;
 
 public class Hash {
 
@@ -56,6 +57,23 @@ public class Hash {
     final MessageDigest digest = KECCAK_256_MESSAGE_DIGEST_THREAD_LOCAL.get();
     input.update(digest);
     return Bytes32.wrap(digest.digest());
+  }
+
+  /**
+   * The first {@code outputLength} bytes of the SHAKE256 output of {@code input}. SHAKE256 is an
+   * extendable-output function, so a shorter output is a prefix of a longer one.
+   */
+  public static Bytes shake256(final Bytes input, final int outputLength) {
+    if (outputLength <= 0) {
+      throw new IllegalArgumentException(
+          "SHAKE256 output length must be positive: " + outputLength);
+    }
+    final SHAKEDigest digest = new SHAKEDigest(256);
+    final byte[] in = input.toArrayUnsafe();
+    digest.update(in, 0, in.length);
+    final byte[] out = new byte[outputLength];
+    digest.doFinal(out, 0, outputLength);
+    return Bytes.wrap(out);
   }
 
   /**

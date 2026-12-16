@@ -18,7 +18,6 @@ import static tech.pegasys.teku.spec.constants.IncentivizationWeights.WEIGHT_DEN
 import static tech.pegasys.teku.spec.constants.ParticipationFlags.TIMELY_HEAD_FLAG_INDEX;
 import static tech.pegasys.teku.spec.constants.ParticipationFlags.TIMELY_SOURCE_FLAG_INDEX;
 import static tech.pegasys.teku.spec.constants.ParticipationFlags.TIMELY_TARGET_FLAG_INDEX;
-import static tech.pegasys.teku.spec.logic.versions.altair.helpers.MiscHelpersAltair.PARTICIPATION_FLAG_WEIGHTS;
 
 import com.google.common.annotations.VisibleForTesting;
 import java.util.List;
@@ -107,8 +106,10 @@ public class EpochAttestationRewardsCalculator {
         BeaconStateAccessorsAltair.required(specVersion.beaconStateAccessors())
             .getBaseRewardPerIncrement(state);
 
-    for (int flagIndex = 0; flagIndex < PARTICIPATION_FLAG_WEIGHTS.size(); flagIndex++) {
-      final UInt64 weight = PARTICIPATION_FLAG_WEIGHTS.get(flagIndex);
+    final List<UInt64> participationFlagWeights =
+        specVersion.miscHelpers().toVersionAltair().orElseThrow().getParticipationFlagWeights();
+    for (int flagIndex = 0; flagIndex < participationFlagWeights.size(); flagIndex++) {
+      final UInt64 weight = participationFlagWeights.get(flagIndex);
       final UInt64 effectiveBalanceIncrement =
           specVersion.getConfig().getEffectiveBalanceIncrement();
       final UInt64 unslashedParticipatingIncrements =

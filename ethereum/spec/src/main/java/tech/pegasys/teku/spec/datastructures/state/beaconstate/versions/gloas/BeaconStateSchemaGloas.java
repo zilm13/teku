@@ -53,6 +53,7 @@ import tech.pegasys.teku.spec.datastructures.state.versions.electra.PendingConso
 import tech.pegasys.teku.spec.datastructures.state.versions.electra.PendingDeposit;
 import tech.pegasys.teku.spec.datastructures.state.versions.electra.PendingPartialWithdrawal;
 import tech.pegasys.teku.spec.datastructures.state.versions.gloas.Builder;
+import tech.pegasys.teku.spec.datastructures.state.versions.gloas.BuilderGloas;
 import tech.pegasys.teku.spec.datastructures.state.versions.gloas.BuilderPendingPayment;
 import tech.pegasys.teku.spec.datastructures.state.versions.gloas.BuilderPendingWithdrawal;
 import tech.pegasys.teku.spec.datastructures.state.versions.gloas.PayloadTimelinessCommitteeWindowSchema;
@@ -112,7 +113,7 @@ public class BeaconStateSchemaGloas
                 BeaconStateFields.BUILDERS,
                 () ->
                     SszListSchema.create(
-                        Builder.SSZ_SCHEMA,
+                        BuilderGloas.SSZ_SCHEMA,
                         SpecConfigGloas.required(specConfig).getBuilderRegistryLimit())),
             new SszField(
                 NEXT_WITHDRAWAL_BUILDER_INDEX_FIELD_INDEX,
@@ -260,9 +261,12 @@ public class BeaconStateSchemaGloas
   }
 
   public BeaconStateGloas createEmptyWithTransitionCachesFrom(final BeaconState sourceState) {
+    // The validator caches are shared across state copies, which assumes the states agree on the
+    // validator at each index. Builder onboarding can break that between states upgraded from
+    // different pre-fork states, so each upgraded state gets its own validator caches.
     return new BeaconStateGloasImpl(
         this,
-        BeaconStateCache.getTransitionCaches(sourceState).copy(),
+        BeaconStateCache.getTransitionCaches(sourceState).copyWithNewValidatorCaches(),
         SlotCaches.createNewEmpty());
   }
 

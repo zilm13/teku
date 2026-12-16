@@ -15,114 +15,58 @@ package tech.pegasys.teku.spec.datastructures.state.versions.gloas;
 
 import tech.pegasys.teku.bls.BLSPublicKey;
 import tech.pegasys.teku.ethereum.execution.types.Eth1Address;
-import tech.pegasys.teku.infrastructure.bytes.Bytes20;
-import tech.pegasys.teku.infrastructure.ssz.collections.SszByteVector;
-import tech.pegasys.teku.infrastructure.ssz.containers.Container6;
-import tech.pegasys.teku.infrastructure.ssz.containers.ContainerSchema6;
-import tech.pegasys.teku.infrastructure.ssz.primitive.SszByte;
-import tech.pegasys.teku.infrastructure.ssz.primitive.SszUInt64;
-import tech.pegasys.teku.infrastructure.ssz.schema.SszPrimitiveSchemas;
-import tech.pegasys.teku.infrastructure.ssz.schema.collections.SszByteVectorSchema;
-import tech.pegasys.teku.infrastructure.ssz.tree.TreeNode;
-import tech.pegasys.teku.infrastructure.unsigned.ByteUtil;
+import tech.pegasys.teku.infrastructure.ssz.SszContainer;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
-import tech.pegasys.teku.spec.datastructures.type.SszPublicKey;
-import tech.pegasys.teku.spec.datastructures.type.SszPublicKeySchema;
 
-public class Builder
-    extends Container6<
-        Builder, SszPublicKey, SszByte, SszByteVector, SszUInt64, SszUInt64, SszUInt64> {
+/**
+ * An execution payload (MEV) builder: an entry in the beacon state's builder registry ({@code
+ * state.builders}), added in Gloas by EIP-7732 (enshrined proposer-builder separation). Builders
+ * are staked parties, separate from validators, that bid to build a slot's execution payload. A
+ * builder joins with a builder deposit request, pays the proposer its winning bids out of its
+ * balance, and leaves with a builder exit request.
+ *
+ * <p>These are the MEV builders that, before Gloas, reach proposers only off-chain through
+ * MEV-Boost relays and the Builder API. Gloas brings them into the protocol: their stake is in the
+ * beacon state, and the proposer's block carries the winning bid.
+ *
+ * <p>This is the spec's {@code Builder} container, not a builder in the Java builder-pattern sense.
+ *
+ * <p>{@link BuilderGloas} is the Gloas and Heze entry, keyed by a BLS public key. PQ (EIP-8530)
+ * keeps the same fields but keys the builder by a leanXMSS public key, so it has no BLS key.
+ */
+public interface Builder extends SszContainer {
 
-  public static class BuilderSchema
-      extends ContainerSchema6<
-          Builder, SszPublicKey, SszByte, SszByteVector, SszUInt64, SszUInt64, SszUInt64> {
+  /**
+   * The builder's BLS public key, which identifies it in the registry and signs its bids.
+   *
+   * @throws UnsupportedOperationException for a PQ builder, which has no BLS key
+   */
+  BLSPublicKey getPublicKey();
 
-    public BuilderSchema() {
-      super(
-          "Builder",
-          namedSchema("pubkey", SszPublicKeySchema.INSTANCE),
-          namedSchema("version", SszPrimitiveSchemas.UINT8_SCHEMA),
-          namedSchema("execution_address", SszByteVectorSchema.create(Bytes20.SIZE)),
-          namedSchema("balance", SszPrimitiveSchemas.UINT64_SCHEMA),
-          namedSchema("deposit_epoch", SszPrimitiveSchemas.UINT64_SCHEMA),
-          namedSchema("withdrawable_epoch", SszPrimitiveSchemas.UINT64_SCHEMA));
-    }
+  /**
+   * The builder's kind. Only a payload builder ({@code PAYLOAD_BUILDER_VERSION}, 0) may bid, and it
+   * is the only kind a deposit creates.
+   */
+  int getVersion();
 
-    @Override
-    public Builder createFromBackingNode(final TreeNode node) {
-      return new Builder(this, node);
-    }
-  }
+  /** The execution-layer address the builder's balance is withdrawn to. */
+  Eth1Address getExecutionAddress();
 
-  public static final BuilderSchema SSZ_SCHEMA = new BuilderSchema();
+  /** The builder's stake in Gwei, out of which its bids are paid. */
+  UInt64 getBalance();
 
-  private Builder(final BuilderSchema type, final TreeNode backingNode) {
-    super(type, backingNode);
-  }
+  /**
+   * The epoch the builder joined the registry. The builder is active once this epoch is finalized.
+   */
+  UInt64 getDepositEpoch();
 
-  public Builder(
-      final BLSPublicKey pubkey,
-      final int version,
-      final Eth1Address executionAddress,
-      final UInt64 balance,
-      final UInt64 depositEpoch,
-      final UInt64 withdrawableEpoch) {
-    super(
-        SSZ_SCHEMA,
-        new SszPublicKey(pubkey),
-        SszByte.asUInt8(version),
-        SszByteVector.fromBytes(executionAddress.getWrappedBytes()),
-        SszUInt64.of(balance),
-        SszUInt64.of(depositEpoch),
-        SszUInt64.of(withdrawableEpoch));
-  }
+  /**
+   * {@code FAR_FUTURE_EPOCH} while the builder is active. Once it exits, the epoch from which its
+   * balance is withdrawn.
+   */
+  UInt64 getWithdrawableEpoch();
 
-  public BLSPublicKey getPublicKey() {
-    return getField0().getBLSPublicKey();
-  }
+  Builder copyWithNewWithdrawableEpoch(UInt64 withdrawableEpoch);
 
-  public int getVersion() {
-    return ByteUtil.toUnsignedInt(getField1().get());
-  }
-
-  public Eth1Address getExecutionAddress() {
-    return Eth1Address.fromBytes(getField2().getBytes());
-  }
-
-  public UInt64 getBalance() {
-    return getField3().get();
-  }
-
-  public UInt64 getDepositEpoch() {
-    return getField4().get();
-  }
-
-  public UInt64 getWithdrawableEpoch() {
-    return getField5().get();
-  }
-
-  public Builder copyWithNewWithdrawableEpoch(final UInt64 withdrawableEpoch) {
-    return new Builder(
-        getPublicKey(),
-        getVersion(),
-        getExecutionAddress(),
-        getBalance(),
-        getDepositEpoch(),
-        withdrawableEpoch);
-  }
-
-  public Builder copyWithNewBalance(final UInt64 balance) {
-    return new Builder(
-        getPublicKey(),
-        getVersion(),
-        getExecutionAddress(),
-        balance,
-        getDepositEpoch(),
-        getWithdrawableEpoch());
-  }
-
-  @Override
-  public BuilderSchema getSchema() {
-    return (BuilderSchema) super.getSchema();
-  }
+  Builder copyWithNewBalance(UInt64 balance);
 }

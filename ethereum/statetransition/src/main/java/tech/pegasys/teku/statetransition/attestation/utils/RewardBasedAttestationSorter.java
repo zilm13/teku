@@ -13,9 +13,6 @@
 
 package tech.pegasys.teku.statetransition.attestation.utils;
 
-import static tech.pegasys.teku.spec.constants.IncentivizationWeights.TIMELY_HEAD_WEIGHT;
-import static tech.pegasys.teku.spec.constants.IncentivizationWeights.TIMELY_SOURCE_WEIGHT;
-import static tech.pegasys.teku.spec.constants.IncentivizationWeights.TIMELY_TARGET_WEIGHT;
 import static tech.pegasys.teku.spec.constants.ParticipationFlags.TIMELY_HEAD_FLAG_INDEX;
 import static tech.pegasys.teku.spec.constants.ParticipationFlags.TIMELY_SOURCE_FLAG_INDEX;
 import static tech.pegasys.teku.spec.constants.ParticipationFlags.TIMELY_TARGET_FLAG_INDEX;
@@ -240,6 +237,10 @@ public class RewardBasedAttestationSorter {
   private void computeRewards(final PooledAttestationWithRewardInfo attestation) {
     final MutableEpochParticipation epochParticipation = getEpochParticipation(attestation);
     final Int2ByteOpenHashMap updatesEpochParticipation = new Int2ByteOpenHashMap();
+    final List<UInt64> participationFlagWeights = miscHelpers.getParticipationFlagWeights();
+    final UInt64 timelySourceWeight = participationFlagWeights.get(TIMELY_SOURCE_FLAG_INDEX);
+    final UInt64 timelyTargetWeight = participationFlagWeights.get(TIMELY_TARGET_FLAG_INDEX);
+    final UInt64 timelyHeadWeight = participationFlagWeights.get(TIMELY_HEAD_FLAG_INDEX);
 
     UInt64 proposerRewardNumerator = UInt64.ZERO;
 
@@ -257,7 +258,7 @@ public class RewardBasedAttestationSorter {
         newParticipationFlags =
             miscHelpers.addFlag(newParticipationFlags, TIMELY_SOURCE_FLAG_INDEX);
         proposerRewardNumerator =
-            proposerRewardNumerator.plus(baseReward.times(TIMELY_SOURCE_WEIGHT));
+            proposerRewardNumerator.plus(baseReward.times(timelySourceWeight));
       }
 
       if (attestation.timelyTarget
@@ -265,14 +266,13 @@ public class RewardBasedAttestationSorter {
         newParticipationFlags =
             miscHelpers.addFlag(newParticipationFlags, TIMELY_TARGET_FLAG_INDEX);
         proposerRewardNumerator =
-            proposerRewardNumerator.plus(baseReward.times(TIMELY_TARGET_WEIGHT));
+            proposerRewardNumerator.plus(baseReward.times(timelyTargetWeight));
       }
 
       if (attestation.timelyHead
           && !miscHelpers.hasFlag(previousParticipationFlags, TIMELY_HEAD_FLAG_INDEX)) {
         newParticipationFlags = miscHelpers.addFlag(newParticipationFlags, TIMELY_HEAD_FLAG_INDEX);
-        proposerRewardNumerator =
-            proposerRewardNumerator.plus(baseReward.times(TIMELY_HEAD_WEIGHT));
+        proposerRewardNumerator = proposerRewardNumerator.plus(baseReward.times(timelyHeadWeight));
       }
 
       if (newParticipationFlags != 0) {

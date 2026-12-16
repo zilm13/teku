@@ -15,7 +15,6 @@ package tech.pegasys.teku.spec.logic.versions.altair.statetransition.epoch;
 
 import static tech.pegasys.teku.spec.constants.IncentivizationWeights.WEIGHT_DENOMINATOR;
 import static tech.pegasys.teku.spec.constants.ParticipationFlags.TIMELY_HEAD_FLAG_INDEX;
-import static tech.pegasys.teku.spec.logic.versions.altair.helpers.MiscHelpersAltair.PARTICIPATION_FLAG_WEIGHTS;
 
 import java.util.List;
 import tech.pegasys.teku.infrastructure.ssz.collections.SszUInt64List;
@@ -38,6 +37,7 @@ public class RewardsAndPenaltiesCalculatorAltair extends RewardsAndPenaltiesCalc
 
   private final SpecConfigAltair specConfigAltair;
   private final BeaconStateAccessorsAltair beaconStateAccessorsAltair;
+  private final List<UInt64> participationFlagWeights;
 
   private final BeaconStateAltair stateAltair;
 
@@ -51,6 +51,7 @@ public class RewardsAndPenaltiesCalculatorAltair extends RewardsAndPenaltiesCalc
     this.stateAltair = state;
     this.specConfigAltair = specConfig;
     this.beaconStateAccessorsAltair = beaconStateAccessors;
+    this.participationFlagWeights = miscHelpers.getParticipationFlagWeights();
   }
 
   /** Return attestation reward/penalty deltas for each validator */
@@ -59,7 +60,7 @@ public class RewardsAndPenaltiesCalculatorAltair extends RewardsAndPenaltiesCalc
     final RewardAndPenaltyDeltas deltas =
         RewardAndPenaltyDeltas.aggregated(validatorStatuses.getValidatorCount());
 
-    for (int flagIndex = 0; flagIndex < PARTICIPATION_FLAG_WEIGHTS.size(); flagIndex++) {
+    for (int flagIndex = 0; flagIndex < participationFlagWeights.size(); flagIndex++) {
       processFlagIndexDeltas(deltas, flagIndex);
     }
     processInactivityPenaltyDeltas(deltas);
@@ -72,7 +73,7 @@ public class RewardsAndPenaltiesCalculatorAltair extends RewardsAndPenaltiesCalc
     final RewardAndPenaltyDeltas deltas =
         RewardAndPenaltyDeltas.detailed(validatorStatuses.getValidatorCount());
 
-    for (int flagIndex = 0; flagIndex < PARTICIPATION_FLAG_WEIGHTS.size(); flagIndex++) {
+    for (int flagIndex = 0; flagIndex < participationFlagWeights.size(); flagIndex++) {
       processFlagIndexDeltas(deltas, flagIndex);
     }
     processInactivityPenaltyDeltas(deltas);
@@ -96,7 +97,7 @@ public class RewardsAndPenaltiesCalculatorAltair extends RewardsAndPenaltiesCalc
     final UInt64 effectiveBalanceIncrement = specConfigAltair.getEffectiveBalanceIncrement();
     final UInt64 unslashedParticipatingIncrements =
         getPrevEpochTotalParticipatingBalance(flagIndex).dividedBy(effectiveBalanceIncrement);
-    final UInt64 weight = PARTICIPATION_FLAG_WEIGHTS.get(flagIndex);
+    final UInt64 weight = participationFlagWeights.get(flagIndex);
     final UInt64 activeIncrements =
         totalBalances.getCurrentEpochActiveValidators().dividedBy(effectiveBalanceIncrement);
 

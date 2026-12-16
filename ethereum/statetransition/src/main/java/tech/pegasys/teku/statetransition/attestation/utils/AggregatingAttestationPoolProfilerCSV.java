@@ -16,7 +16,6 @@ package tech.pegasys.teku.statetransition.attestation.utils;
 import static tech.pegasys.teku.infrastructure.logging.Converter.gweiToEth;
 import static tech.pegasys.teku.spec.constants.IncentivizationWeights.PROPOSER_WEIGHT;
 import static tech.pegasys.teku.spec.constants.IncentivizationWeights.WEIGHT_DENOMINATOR;
-import static tech.pegasys.teku.spec.logic.versions.altair.helpers.MiscHelpersAltair.PARTICIPATION_FLAG_WEIGHTS;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -364,15 +363,16 @@ public class AggregatingAttestationPoolProfilerCSV implements AggregatingAttesta
         epochParticipation = state.getPreviousEpochParticipation();
       }
 
+      final List<UInt64> participationFlagWeights = miscHelpers.getParticipationFlagWeights();
       UInt64 proposerRewardNumerator = UInt64.ZERO;
       final List<UInt64> attestingIndices = spec.getAttestingIndices(state, attestation);
       for (final UInt64 attestingIndex : attestingIndices) {
         final int attestingIndexInt = attestingIndex.intValue();
-        for (int flagIndex = 0; flagIndex < PARTICIPATION_FLAG_WEIGHTS.size(); flagIndex++) {
+        for (int flagIndex = 0; flagIndex < participationFlagWeights.size(); flagIndex++) {
           if (participationFlagIndices.contains(flagIndex)
               && !miscHelpers.hasFlag(epochParticipation.get(attestingIndexInt).get(), flagIndex)) {
 
-            final UInt64 weight = PARTICIPATION_FLAG_WEIGHTS.get(flagIndex);
+            final UInt64 weight = participationFlagWeights.get(flagIndex);
 
             final UInt64 reward =
                 BeaconStateAccessorsAltair.required(beaconStateAccessors)
