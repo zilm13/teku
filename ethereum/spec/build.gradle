@@ -84,6 +84,7 @@ dependencies {
 	testImplementation testFixtures(project(':infrastructure:ssz'))
 	testImplementation testFixtures(project(':infrastructure:metrics'))
 	testImplementation testFixtures(project(':infrastructure:time'))
+	testImplementation project(':infrastructure:xmss')
 
 	testFixturesImplementation 'org.hyperledger.besu.internal:besu-metrics-core'
 }

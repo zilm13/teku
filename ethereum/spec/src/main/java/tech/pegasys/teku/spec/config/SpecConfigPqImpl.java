@@ -15,7 +15,6 @@ package tech.pegasys.teku.spec.config;
 
 import java.util.Objects;
 import java.util.Optional;
-import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.SpecMilestone;
 
 public class SpecConfigPqImpl extends DelegatingSpecConfigHeze implements SpecConfigPq {
@@ -23,10 +22,10 @@ public class SpecConfigPqImpl extends DelegatingSpecConfigHeze implements SpecCo
   private final int ptcSizePq;
   private final int attestingSetEpochs;
   private final int attestingSetLimit;
-  private final UInt64 maxEffectiveBalancePq;
   private final int maxAttestationsPq;
   private final int maxAttestationSignaturesPerBlock;
   private final int maxAttesterSlashingSignaturesPerBlock;
+  private final int maxOrbitAttestationSignaturesPerBlock;
   private final int maxAttesterSlashingsPq;
   private final int maxVoluntaryExitRequestsPerPayload;
   private final int maxValidatorPreregistrationRequestsPerPayload;
@@ -46,10 +45,10 @@ public class SpecConfigPqImpl extends DelegatingSpecConfigHeze implements SpecCo
       final int ptcSizePq,
       final int attestingSetEpochs,
       final int attestingSetLimit,
-      final UInt64 maxEffectiveBalancePq,
       final int maxAttestationsPq,
       final int maxAttestationSignaturesPerBlock,
       final int maxAttesterSlashingSignaturesPerBlock,
+      final int maxOrbitAttestationSignaturesPerBlock,
       final int maxAttesterSlashingsPq,
       final int maxVoluntaryExitRequestsPerPayload,
       final int maxValidatorPreregistrationRequestsPerPayload,
@@ -67,10 +66,10 @@ public class SpecConfigPqImpl extends DelegatingSpecConfigHeze implements SpecCo
     this.ptcSizePq = ptcSizePq;
     this.attestingSetEpochs = attestingSetEpochs;
     this.attestingSetLimit = attestingSetLimit;
-    this.maxEffectiveBalancePq = maxEffectiveBalancePq;
     this.maxAttestationsPq = maxAttestationsPq;
     this.maxAttestationSignaturesPerBlock = maxAttestationSignaturesPerBlock;
     this.maxAttesterSlashingSignaturesPerBlock = maxAttesterSlashingSignaturesPerBlock;
+    this.maxOrbitAttestationSignaturesPerBlock = maxOrbitAttestationSignaturesPerBlock;
     this.maxAttesterSlashingsPq = maxAttesterSlashingsPq;
     this.maxVoluntaryExitRequestsPerPayload = maxVoluntaryExitRequestsPerPayload;
     this.maxValidatorPreregistrationRequestsPerPayload =
@@ -109,11 +108,6 @@ public class SpecConfigPqImpl extends DelegatingSpecConfigHeze implements SpecCo
   }
 
   @Override
-  public UInt64 getMaxEffectiveBalancePq() {
-    return maxEffectiveBalancePq;
-  }
-
-  @Override
   public int getMaxAttestationsPq() {
     return maxAttestationsPq;
   }
@@ -126,6 +120,11 @@ public class SpecConfigPqImpl extends DelegatingSpecConfigHeze implements SpecCo
   @Override
   public int getMaxAttesterSlashingSignaturesPerBlock() {
     return maxAttesterSlashingSignaturesPerBlock;
+  }
+
+  @Override
+  public int getMaxOrbitAttestationSignaturesPerBlock() {
+    return maxOrbitAttestationSignaturesPerBlock;
   }
 
   @Override
@@ -210,10 +209,10 @@ public class SpecConfigPqImpl extends DelegatingSpecConfigHeze implements SpecCo
     return ptcSizePq == that.ptcSizePq
         && attestingSetEpochs == that.attestingSetEpochs
         && attestingSetLimit == that.attestingSetLimit
-        && Objects.equals(maxEffectiveBalancePq, that.maxEffectiveBalancePq)
         && maxAttestationsPq == that.maxAttestationsPq
         && maxAttestationSignaturesPerBlock == that.maxAttestationSignaturesPerBlock
         && maxAttesterSlashingSignaturesPerBlock == that.maxAttesterSlashingSignaturesPerBlock
+        && maxOrbitAttestationSignaturesPerBlock == that.maxOrbitAttestationSignaturesPerBlock
         && maxAttesterSlashingsPq == that.maxAttesterSlashingsPq
         && maxVoluntaryExitRequestsPerPayload == that.maxVoluntaryExitRequestsPerPayload
         && maxValidatorPreregistrationRequestsPerPayload
@@ -241,10 +240,10 @@ public class SpecConfigPqImpl extends DelegatingSpecConfigHeze implements SpecCo
         ptcSizePq,
         attestingSetEpochs,
         attestingSetLimit,
-        maxEffectiveBalancePq,
         maxAttestationsPq,
         maxAttestationSignaturesPerBlock,
         maxAttesterSlashingSignaturesPerBlock,
+        maxOrbitAttestationSignaturesPerBlock,
         maxAttesterSlashingsPq,
         maxVoluntaryExitRequestsPerPayload,
         maxValidatorPreregistrationRequestsPerPayload,

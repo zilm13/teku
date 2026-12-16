@@ -20,7 +20,6 @@ import static tech.pegasys.teku.spec.config.SpecConfig.FAR_FUTURE_EPOCH;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.BiConsumer;
-import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.config.SpecConfigAndParent;
 import tech.pegasys.teku.spec.config.SpecConfigHeze;
 import tech.pegasys.teku.spec.config.SpecConfigPq;
@@ -32,10 +31,10 @@ public class PqBuilder extends BaseForkBuilder
   private Integer ptcSizePq;
   private Integer attestingSetEpochs;
   private Integer attestingSetLimit;
-  private UInt64 maxEffectiveBalancePq;
   private Integer maxAttestationsPq;
   private Integer maxAttestationSignaturesPerBlock;
   private Integer maxAttesterSlashingSignaturesPerBlock;
+  private Integer maxOrbitAttestationSignaturesPerBlock;
   private Integer maxAttesterSlashingsPq;
   private Integer maxVoluntaryExitRequestsPerPayload;
   private Integer maxValidatorPreregistrationRequestsPerPayload;
@@ -64,10 +63,10 @@ public class PqBuilder extends BaseForkBuilder
             ptcSizePq,
             attestingSetEpochs,
             attestingSetLimit,
-            maxEffectiveBalancePq,
             maxAttestationsPq,
             maxAttestationSignaturesPerBlock,
             maxAttesterSlashingSignaturesPerBlock,
+            maxOrbitAttestationSignaturesPerBlock,
             maxAttesterSlashingsPq,
             maxVoluntaryExitRequestsPerPayload,
             maxValidatorPreregistrationRequestsPerPayload,
@@ -102,12 +101,6 @@ public class PqBuilder extends BaseForkBuilder
     return this;
   }
 
-  public PqBuilder maxEffectiveBalancePq(final UInt64 maxEffectiveBalancePq) {
-    checkNotNull(maxEffectiveBalancePq);
-    this.maxEffectiveBalancePq = maxEffectiveBalancePq;
-    return this;
-  }
-
   public PqBuilder maxAttestationsPq(final Integer maxAttestationsPq) {
     checkNotNull(maxAttestationsPq);
     this.maxAttestationsPq = maxAttestationsPq;
@@ -125,6 +118,13 @@ public class PqBuilder extends BaseForkBuilder
       final Integer maxAttesterSlashingSignaturesPerBlock) {
     checkNotNull(maxAttesterSlashingSignaturesPerBlock);
     this.maxAttesterSlashingSignaturesPerBlock = maxAttesterSlashingSignaturesPerBlock;
+    return this;
+  }
+
+  public PqBuilder maxOrbitAttestationSignaturesPerBlock(
+      final Integer maxOrbitAttestationSignaturesPerBlock) {
+    checkNotNull(maxOrbitAttestationSignaturesPerBlock);
+    this.maxOrbitAttestationSignaturesPerBlock = maxOrbitAttestationSignaturesPerBlock;
     return this;
   }
 
@@ -240,10 +240,10 @@ public class PqBuilder extends BaseForkBuilder
     constants.put("ptcSizePq", ptcSizePq);
     constants.put("attestingSetEpochs", attestingSetEpochs);
     constants.put("attestingSetLimit", attestingSetLimit);
-    constants.put("maxEffectiveBalancePq", maxEffectiveBalancePq);
     constants.put("maxAttestationsPq", maxAttestationsPq);
     constants.put("maxAttestationSignaturesPerBlock", maxAttestationSignaturesPerBlock);
     constants.put("maxAttesterSlashingSignaturesPerBlock", maxAttesterSlashingSignaturesPerBlock);
+    constants.put("maxOrbitAttestationSignaturesPerBlock", maxOrbitAttestationSignaturesPerBlock);
     constants.put("maxAttesterSlashingsPq", maxAttesterSlashingsPq);
     constants.put("maxVoluntaryExitRequestsPerPayload", maxVoluntaryExitRequestsPerPayload);
     constants.put(

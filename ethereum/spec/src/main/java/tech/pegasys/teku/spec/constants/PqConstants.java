@@ -27,21 +27,22 @@ import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 public final class PqConstants {
 
   // XMSS
-  public static final int XMSS_SIGNATURE_SIZE = 1894;
+  public static final int XMSS_SIGNATURE_SIZE = 2264;
 
-  // The spec's XMSSPubkey, VRFRoot and the nodes of a VRFProof are Bytes36
-  public static final int XMSS_PUBKEY_SIZE = 36;
-  public static final int VRF_NODE_SIZE = 36;
+  // The spec's XMSSPubkey, VRFRoot and the nodes of a VRFProof are Bytes40
+  public static final int XMSS_PUBKEY_SIZE = 40;
+  public static final int VRF_NODE_SIZE = 40;
 
-  // Incentivization weights, over IncentivizationWeights.WEIGHT_DENOMINATOR (still 64). Sync
-  // committees are removed, so their weight moves to the source and head flags.
-  public static final UInt64 TIMELY_SOURCE_WEIGHT = UInt64.valueOf(15);
-  public static final UInt64 TIMELY_TARGET_WEIGHT = UInt64.valueOf(26);
-  public static final UInt64 TIMELY_HEAD_WEIGHT = UInt64.valueOf(15);
-  public static final UInt64 SYNC_REWARD_WEIGHT = UInt64.ZERO;
-  public static final UInt64 PROPOSER_WEIGHT = UInt64.valueOf(8);
-  public static final List<UInt64> PARTICIPATION_FLAG_WEIGHTS =
-      List.of(TIMELY_SOURCE_WEIGHT, TIMELY_TARGET_WEIGHT, TIMELY_HEAD_WEIGHT);
+  // Incentivization weights. Sync committees are removed, so their weight moves to the source and
+  // head flags; with IncentivizationWeights' TIMELY_TARGET_WEIGHT and PROPOSER_WEIGHT they still
+  // sum to WEIGHT_DENOMINATOR.
+  public static final UInt64 TIMELY_SOURCE_WEIGHT_PQ = UInt64.valueOf(15);
+  public static final UInt64 TIMELY_HEAD_WEIGHT_PQ = UInt64.valueOf(15);
+  public static final List<UInt64> PARTICIPATION_FLAG_WEIGHTS_PQ =
+      List.of(
+          TIMELY_SOURCE_WEIGHT_PQ,
+          IncentivizationWeights.TIMELY_TARGET_WEIGHT,
+          TIMELY_HEAD_WEIGHT_PQ);
 
   // VRF
   public static final int VRF_TREE_DEPTH = 32;
@@ -55,6 +56,7 @@ public final class PqConstants {
   // Legacy domains
   public static final Bytes LEGACY_XMSS_PUBKEY_DOMAIN = Bytes.of(0x00);
   public static final Bytes LEGACY_VRF_ROOT_DOMAIN = Bytes.of(0x01);
+  public static final Bytes LEGACY_DEPOSIT_PUBKEY_DOMAIN = Bytes.of(0x02);
 
   // Validator guide
   public static final Bytes VRF_SECRET_DOMAIN =
