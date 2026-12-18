@@ -52,6 +52,7 @@ public class TestSpecFactory {
       case FULU -> createMinimalFulu();
       case GLOAS -> createMinimalGloas();
       case HEZE -> createMinimalHeze();
+      case PQ -> createMinimalPq();
     };
   }
 
@@ -66,6 +67,7 @@ public class TestSpecFactory {
       case FULU -> createMainnetFulu();
       case GLOAS -> createMainnetGloas();
       case HEZE -> createMainnetHeze();
+      case PQ -> createMainnetPq();
     };
   }
 
@@ -163,6 +165,25 @@ public class TestSpecFactory {
     final SpecConfigAndParent<? extends SpecConfig> specConfig =
         getHezeSpecConfig(Eth2Network.MINIMAL, configAdapter);
     return create(specConfig, SpecMilestone.HEZE);
+  }
+
+  public static Spec createMinimalPq() {
+    return createMinimalPq(__ -> {});
+  }
+
+  public static Spec createMinimalPq(final Consumer<SpecConfigBuilder> configAdapter) {
+    return create(getPqSpecConfig(Eth2Network.MINIMAL, configAdapter), SpecMilestone.PQ);
+  }
+
+  public static Spec createMainnetPq() {
+    return create(getPqSpecConfig(Eth2Network.MAINNET, __ -> {}), SpecMilestone.PQ);
+  }
+
+  // Every earlier fork from genesis, PQ at the given epoch
+  public static Spec createMinimalWithPqForkEpoch(final UInt64 pqForkEpoch) {
+    return create(
+        getPqSpecConfig(Eth2Network.MINIMAL, builder -> builder.pqForkEpoch(pqForkEpoch)),
+        SpecMilestone.PQ);
   }
 
   /**
@@ -408,6 +429,9 @@ public class TestSpecFactory {
     }
     if (specMilestone.isGreaterThanOrEqualTo(SpecMilestone.HEZE)) {
       defaultModifier = defaultModifier.andThen(builder -> builder.hezeForkEpoch(UInt64.ZERO));
+    }
+    if (specMilestone.isGreaterThanOrEqualTo(SpecMilestone.PQ)) {
+      defaultModifier = defaultModifier.andThen(builder -> builder.pqForkEpoch(UInt64.ZERO));
     }
 
     return create(
@@ -769,6 +793,29 @@ public class TestSpecFactory {
   private static SpecConfigAndParent<? extends SpecConfig> requireGloas(
       final SpecConfigAndParent<? extends SpecConfig> specConfigAndParent) {
     checkArgument(specConfigAndParent.specConfig().toVersionGloas().isPresent());
+    return specConfigAndParent;
+  }
+
+  // Every fork from genesis, unless the adapter moves PQ later
+  private static SpecConfigAndParent<? extends SpecConfig> getPqSpecConfig(
+      final Eth2Network network, final Consumer<SpecConfigBuilder> configAdapter) {
+    final SpecConfigAndParent<? extends SpecConfig> specConfigAndParent =
+        SpecConfigLoader.loadConfig(
+            network.configName(),
+            builder -> {
+              builder
+                  .altairForkEpoch(ZERO)
+                  .bellatrixForkEpoch(ZERO)
+                  .capellaForkEpoch(ZERO)
+                  .denebForkEpoch(ZERO)
+                  .electraForkEpoch(ZERO)
+                  .fuluForkEpoch(ZERO)
+                  .gloasForkEpoch(ZERO)
+                  .hezeForkEpoch(ZERO)
+                  .pqForkEpoch(ZERO);
+              configAdapter.accept(builder);
+            });
+    checkArgument(specConfigAndParent.specConfig().toVersionPq().isPresent());
     return specConfigAndParent;
   }
 

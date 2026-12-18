@@ -18,10 +18,14 @@ import static com.google.common.base.Preconditions.checkNotNull;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 import org.apache.tuweni.units.bigints.UInt256;
 import tech.pegasys.teku.bls.BLSKeyPair;
+import tech.pegasys.teku.bls.BLSSecretKey;
+import tech.pegasys.teku.bls.keystore.pq.Erc8517Mnemonic;
+import tech.pegasys.teku.bls.keystore.pq.PqValidatorSeeds;
 import tech.pegasys.teku.infrastructure.bytes.Bytes20;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.Spec;
@@ -32,7 +36,11 @@ import tech.pegasys.teku.spec.datastructures.operations.Deposit;
 import tech.pegasys.teku.spec.datastructures.operations.DepositData;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
 import tech.pegasys.teku.spec.datastructures.util.DepositGenerator;
+import tech.pegasys.teku.spec.genesis.GenesisStateBuilderPq;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitionsBellatrix;
+import tech.pegasys.teku.spec.signatures.xmss.PqDerivedKeys;
+import tech.pegasys.teku.spec.signatures.xmss.PqKeyRanges;
+import tech.pegasys.teku.xmss.XmssPublicKey;
 
 public class GenesisStateBuilder {
 
@@ -40,7 +48,13 @@ public class GenesisStateBuilder {
   private boolean signDeposits = true;
   private UInt64 genesisTime = UInt64.ZERO;
   private Optional<ExecutionPayloadHeader> executionPayloadHeader = Optional.empty();
+  private Optional<Erc8517Mnemonic> pqMnemonic = Optional.empty();
+  private PqKeyRanges pqKeyRanges = PqKeyRanges.DEFAULT;
+  private Bytes32 mockExecutionBlockHash = Bytes32.repeat((byte) 0x42);
+  private UInt64 mockExecutionGasLimit = UInt64.ZERO;
   private final List<Deposit> genesisDeposits = new ArrayList<>();
+  // The BLS secret key of each deposit's validator, which a PQ genesis derives its keys from
+  private final List<Optional<BLSSecretKey>> depositSecretKeys = new ArrayList<>();
 
   public BeaconState build() {
     checkNotNull(spec, "Must provide a spec");
@@ -56,6 +70,9 @@ public class GenesisStateBuilder {
         executionPayloadHeader
             .map(ExecutionPayloadSummary::getBlockHash)
             .orElseGet(this::generateMockGenesisBlockHash);
+    if (spec.getGenesisSpec().getMilestone().isGreaterThanOrEqualTo(SpecMilestone.PQ)) {
+      return buildPq(eth1BlockHash);
+    }
 
     final BeaconState initialState =
         spec.initializeBeaconStateFromEth1(
@@ -88,6 +105,7 @@ public class GenesisStateBuilder {
 
   public GenesisStateBuilder addValidator(final BLSKeyPair keyPair, final UInt64 depositAmount) {
     return addValidator(
+        keyPair,
         new DepositGenerator(spec, signDeposits)
             .createDepositData(keyPair, depositAmount, keyPair.getPublicKey()));
   }
@@ -100,6 +118,7 @@ public class GenesisStateBuilder {
   public GenesisStateBuilder addValidator(
       final BLSKeyPair keyPair, final Bytes20 withdrawalAddress) {
     return addValidator(
+        keyPair,
         new DepositGenerator(spec, signDeposits)
             .createDepositData(
                 keyPair, spec.getGenesisSpecConfig().getMaxEffectiveBalance(), withdrawalAddress));
@@ -108,6 +127,7 @@ public class GenesisStateBuilder {
   public GenesisStateBuilder addValidator(
       final BLSKeyPair keyPair, final Bytes32 withdrawalCredentials) {
     return addValidator(
+        keyPair,
         new DepositGenerator(spec, signDeposits)
             .createDepositData(
                 keyPair,
@@ -115,8 +135,17 @@ public class GenesisStateBuilder {
                 withdrawalCredentials));
   }
 
+  /** A validator given by its deposit alone; a PQ genesis cannot take it. */
   public GenesisStateBuilder addValidator(final DepositData depositData) {
     genesisDeposits.add(new Deposit(depositData));
+    depositSecretKeys.add(Optional.empty());
+    return this;
+  }
+
+  private GenesisStateBuilder addValidator(
+      final BLSKeyPair keyPair, final DepositData depositData) {
+    genesisDeposits.add(new Deposit(depositData));
+    depositSecretKeys.add(Optional.of(keyPair.getSecretKey()));
     return this;
   }
 
@@ -137,8 +166,93 @@ public class GenesisStateBuilder {
     return this;
   }
 
+  /**
+   * The block hash and gas limit of the mock execution payload header, when none is given: those of
+   * the execution layer's genesis block, for a network with a real execution layer.
+   */
+  public GenesisStateBuilder mockExecutionGenesis(final Bytes32 blockHash, final UInt64 gasLimit) {
+    this.mockExecutionBlockHash = blockHash;
+    this.mockExecutionGasLimit = gasLimit;
+    return this;
+  }
+
+  /**
+   * A PQ genesis gives validator {@code i} the keys of account {@code i} of {@code mnemonic}
+   * (ERC-8517) in place of those derived from its BLS secret key.
+   */
+  public GenesisStateBuilder pqMnemonic(final Erc8517Mnemonic mnemonic) {
+    this.pqMnemonic = Optional.of(mnemonic);
+    return this;
+  }
+
+  /**
+   * A PQ genesis registers each validator's XMSS key over these leaves and VRF root over these
+   * slots, which its validator clients must build their keys over.
+   */
+  public GenesisStateBuilder pqKeyRanges(final PqKeyRanges pqKeyRanges) {
+    this.pqKeyRanges = pqKeyRanges;
+    return this;
+  }
+
+  /**
+   * A PQ genesis has no deposits (GenesisStateBuilderPq): each validator gets the XMSS key and VRF
+   * root that Teku's validator client derives from its BLS secret key, or from its account of the
+   * ERC-8517 mnemonic when one is set, over the devnet's ranges ({@link PqDerivedKeys}), with its
+   * deposit's withdrawal credentials and amount. Building an XMSS key takes about a second, so the
+   * validators' keys are built in parallel.
+   */
+  private BeaconState buildPq(final Bytes32 executionBlockHash) {
+    final GenesisStateBuilderPq builder =
+        new GenesisStateBuilderPq(spec)
+            .genesisTime(genesisTime)
+            .executionBlockHash(executionBlockHash)
+            .gasLimit(
+                executionPayloadHeader
+                    .map(ExecutionPayloadHeader::getGasLimit)
+                    .orElse(UInt64.ZERO));
+    final List<PqGenesisKeys> keys =
+        IntStream.range(0, genesisDeposits.size())
+            .parallel()
+            .mapToObj(this::derivePqGenesisKeys)
+            .toList();
+    for (int index = 0; index < genesisDeposits.size(); index++) {
+      final DepositData depositData = genesisDeposits.get(index).getData();
+      builder.addValidator(
+          keys.get(index).xmssPublicKey(),
+          keys.get(index).vrfRoot(),
+          depositData.getWithdrawalCredentials(),
+          depositData.getAmount());
+    }
+    return builder.build();
+  }
+
+  private PqGenesisKeys derivePqGenesisKeys(final int depositIndex) {
+    if (pqMnemonic.isPresent()) {
+      return pqGenesisKeys(pqMnemonic.get().validatorSeeds(depositIndex));
+    }
+    final BLSSecretKey secretKey =
+        depositSecretKeys
+            .get(depositIndex)
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "A PQ genesis derives each validator's keys from its BLS secret key, but"
+                            + " validator "
+                            + depositIndex
+                            + " was given by its deposit only"));
+    return pqGenesisKeys(PqValidatorSeeds.deriveFromBlsSecretKey(secretKey.toBytes()));
+  }
+
+  private PqGenesisKeys pqGenesisKeys(final PqValidatorSeeds seeds) {
+    return new PqGenesisKeys(
+        PqDerivedKeys.xmssPublicKey(seeds.xmssSeed(), pqKeyRanges),
+        PqDerivedKeys.vrfRoot(seeds.vrfSeed(), pqKeyRanges));
+  }
+
+  private record PqGenesisKeys(XmssPublicKey xmssPublicKey, Bytes vrfRoot) {}
+
   private Bytes32 generateMockGenesisBlockHash() {
-    return Bytes32.repeat((byte) 0x42);
+    return mockExecutionBlockHash;
   }
 
   private ExecutionPayloadHeader mockExecutionPayloadHeader() {
@@ -154,7 +268,7 @@ public class GenesisStateBuilder {
               b.logsBloom(Bytes.repeat((byte) 0x00, 256));
               b.prevRandao(Bytes32.ZERO);
               b.blockNumber(UInt64.ZERO);
-              b.gasLimit(UInt64.ZERO);
+              b.gasLimit(mockExecutionGasLimit);
               b.gasUsed(UInt64.ZERO);
               b.timestamp(UInt64.ZERO);
               b.extraData(Bytes.repeat((byte) 0x00, 20));

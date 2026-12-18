@@ -37,6 +37,7 @@ import tech.pegasys.teku.infrastructure.exceptions.ExceptionUtil;
 import tech.pegasys.teku.infrastructure.exceptions.InvalidConfigurationException;
 import tech.pegasys.teku.infrastructure.http.UrlSanitizer;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
+import tech.pegasys.teku.spec.signatures.xmss.PqKeyRanges;
 
 public class ValidatorConfig {
 
@@ -135,6 +136,8 @@ public class ValidatorConfig {
   private final UInt64 p2pBuilderBoostFactor;
   private final UInt64 builderMaxExecutionPayment;
   private final List<URL> builderUrls;
+  private final PqKeyRanges pqKeyRanges;
+  private final Optional<URI> pqXmssCacheUrl;
 
   private ValidatorConfig(
       final List<String> validatorKeys,
@@ -184,7 +187,9 @@ public class ValidatorConfig {
       final UInt64 p2pBuilderMinBid,
       final UInt64 p2pBuilderBoostFactor,
       final UInt64 builderMaxExecutionPayment,
-      final List<URL> builderUrls) {
+      final List<URL> builderUrls,
+      final PqKeyRanges pqKeyRanges,
+      final Optional<URI> pqXmssCacheUrl) {
     this.validatorKeys = validatorKeys;
     this.validatorExternalSignerPublicKeySources = validatorExternalSignerPublicKeySources;
     this.validatorExternalSignerUrl = validatorExternalSignerUrl;
@@ -238,6 +243,8 @@ public class ValidatorConfig {
     this.p2pBuilderBoostFactor = p2pBuilderBoostFactor;
     this.builderMaxExecutionPayment = builderMaxExecutionPayment;
     this.builderUrls = builderUrls;
+    this.pqKeyRanges = pqKeyRanges;
+    this.pqXmssCacheUrl = pqXmssCacheUrl;
 
     LOG.debug(
         "Executor queue - {} threads, max queue size {} ", executorThreads, executorMaxQueueSize);
@@ -452,6 +459,19 @@ public class ValidatorConfig {
     return builderUrls;
   }
 
+  /** On a PQ network, the ranges the validators' XMSS keys and VRF trees are built over. */
+  public PqKeyRanges getPqKeyRanges() {
+    return pqKeyRanges;
+  }
+
+  /**
+   * On a PQ network, a file of the network's pregenerated leanXMSS key caches (ethereum-package
+   * {@code xmss_cache_url}), from which keys from ERC-8519 keystores load instead of being built.
+   */
+  public Optional<URI> getPqXmssCacheUrl() {
+    return pqXmssCacheUrl;
+  }
+
   public static final class Builder {
     private List<String> validatorKeys = new ArrayList<>();
     private List<String> validatorExternalSignerPublicKeySources = new ArrayList<>();
@@ -514,6 +534,8 @@ public class ValidatorConfig {
     private UInt64 p2pBuilderBoostFactor = DEFAULT_P2P_BUILDER_BOOST_FACTOR;
     private UInt64 builderMaxExecutionPayment = DEFAULT_BUILDER_MAX_EXECUTION_PAYMENT;
     private List<URL> builderUrls = new ArrayList<>();
+    private PqKeyRanges pqKeyRanges = PqKeyRanges.DEFAULT;
+    private Optional<URI> pqXmssCacheUrl = Optional.empty();
 
     private Builder() {}
 
@@ -835,6 +857,16 @@ public class ValidatorConfig {
       return this;
     }
 
+    public Builder pqKeyRanges(final PqKeyRanges pqKeyRanges) {
+      this.pqKeyRanges = pqKeyRanges;
+      return this;
+    }
+
+    public Builder pqXmssCacheUrl(final Optional<URI> pqXmssCacheUrl) {
+      this.pqXmssCacheUrl = pqXmssCacheUrl;
+      return this;
+    }
+
     public ValidatorConfig build() {
       validateExternalSignerUrlAndPublicKeys();
       validateExternalSignerKeystoreAndPasswordFileConfig();
@@ -888,7 +920,9 @@ public class ValidatorConfig {
           p2pBuilderMinBid,
           p2pBuilderBoostFactor,
           builderMaxExecutionPayment,
-          builderUrls);
+          builderUrls,
+          pqKeyRanges,
+          pqXmssCacheUrl);
     }
 
     private void validateExternalSignerUrlAndPublicKeys() {

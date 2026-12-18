@@ -37,7 +37,7 @@ import tech.pegasys.teku.spec.datastructures.blocks.BeaconBlockHeader;
 import tech.pegasys.teku.spec.datastructures.blocks.Eth1Data;
 import tech.pegasys.teku.spec.datastructures.state.Checkpoint;
 import tech.pegasys.teku.spec.datastructures.state.Fork;
-import tech.pegasys.teku.spec.datastructures.state.Validator;
+import tech.pegasys.teku.spec.datastructures.state.ValidatorPhase0;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconStateSchema;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.MutableBeaconState;
@@ -97,7 +97,12 @@ public enum BeaconStateFields implements SszFieldName {
   BUILDER_PENDING_WITHDRAWALS,
   LATEST_BLOCK_HASH,
   PAYLOAD_EXPECTED_WITHDRAWALS,
-  PTC_WINDOW;
+  PTC_WINDOW,
+  // PQ fields
+  VALIDATOR_PREREGISTRATIONS,
+  BUILDER_PREREGISTRATIONS,
+  ATTESTING_SETS,
+  CORE_ENTRY_BALANCE;
 
   private final String sszFieldName;
 
@@ -211,7 +216,7 @@ public enum BeaconStateFields implements SszFieldName {
         : SszSchemaHints.none();
   }
 
-  static List<SszField> getCommonFields(final SpecConfig specConfig) {
+  public static List<SszField> getCommonFields(final SpecConfig specConfig) {
     SszField forkField = new SszField(3, BeaconStateFields.FORK, Fork.SSZ_SCHEMA);
     final BeaconBlockHeader.BeaconBlockHeaderSchema blockHeaderSchema =
         BeaconBlockHeader.SSZ_SCHEMA;
@@ -260,7 +265,7 @@ public enum BeaconStateFields implements SszFieldName {
                 listSchemaForState(
                     specConfig,
                     SszListSchema.create(
-                        Validator.SSZ_SCHEMA,
+                        ValidatorPhase0.SSZ_SCHEMA,
                         specConfig.getValidatorRegistryLimit(),
                         SszSchemaHints.sszSuperNode(8))));
     SszField balancesField =

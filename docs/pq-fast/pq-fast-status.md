@@ -1,0 +1,362 @@
+# PQ fast path status (2026-12-17)
+
+The plan is [pq-fast-plan.md](pq-fast-plan.md); this page says how far it got.
+
+**Where it stands**
+
+- Branch `pq-fast-yolo` on master `2e9ff22110`, moved to orb-devnet-0's spec on 2026-12-15 (below). Phases A–L are done: a PQ spec has every PQ container, and its own state helpers, epoch processing and block processing pass every PQ `epoch_processing`, `operations`, `sanity`, `finality` and `rewards` vector. Tests build the spec's PQ genesis and chains of XMSS-signed blocks that finalize. PQ's fork choice passes the PQ `fork_choice` vectors but two that need a check Teku lacks on Gloas too. Single attestations pass the PQ `gossip_beacon_attestation` vectors, and a PQ node keeps them unaggregated and packs blocks by the validator guide. Block production builds PQ bodies with a VRF reveal, split attester slashings and a self-built bid. A validator client on a PQ network derives XMSS keys and VRF trees from its BLS keys, finds its validators by XMSS key, and attests, proposes and votes in the PTC with XMSS, each signature at a new leaf. A PQ node gossips only PQ's topics, with every attestation on one subnet, serves `MetaData` v4, checks XMSS signatures on gossip and in backfill, and passes the PQ networking vectors. One PQ node finalizes and restarts on its stored leaf counters, two nodes with half the validators each finalize together, and the Beacon API serves PQ's validators, headers, slashings, attestations, rewards and events. Two Teku nodes under Kurtosis, from a genesis Teku writes, finalize too. [pq-devnet-runbook.md](pq-devnet-runbook.md) says how to run them.
+- 73 of 73 version-1 plan entries are done (A1–A9, B1–B5, C1–C5, D1–D9, E1–E7, F1–F8, G1–G4, H1–H3, I1–I3, J1–J5, K1–K4, L1–L5, M1–M6). For orb-devnet-0 it has also done U3 (FOCIL out of Heze), O1 (ERC-8519 keystores) and O8 (telemetry) of the plan's later entries; phase U (live upgrade) has 9 more and phase O (deferred) 6. This page counted 5 too many from phase D until F8.
+- Spec pin: consensus-specs `pq-orbit` at `eda0e51e` (orb-devnet-0's tentative pin), `lean-pq` 0.24.0-beta.1 (160-bit leanXMSS). Until 2026-12-15 it was `60cdd0746` with `lean-pq` 0.23.0-beta.3.
+- Other clients: Lodestar's `nflaig/orb-devnet-0-impl` implements `pq-orbit` at `03107a1c5`, which differs from this pin only in the orbit signature cap (256, not 128) and docs, and Teku and Lodestar finalize together. Prysm's `orb-devnet-0` has been updated since 2026-12-15. This branch at `20abf3f027` was tested on 2026-12-16 and is fully compliant ("Interop" below).
+- Telemetry: `--telemetry-events` exports pq-measurement-spec's `cl`, `cl-ptc`, `cl-attestation` and `orbit` profiles, checked live with the spec's own validators ("Telemetry" below).
+
+**Moved to orb-devnet-0's spec (2026-12-15)**
+
+- Sizes: 40-byte XMSS keys, messages and VRF nodes, 2,264-byte signatures, the signing root padded with 8 zero bytes, `lean-pq` 0.24.0-beta.1. Known answers for XMSS, VRF and genesis are regenerated from the spec's py-lean-pq 0.24.0b1.
+- Rules from `60cdd0746` to `eda0e51e`:
+  - `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` (128, minimal 16): a block whose attestations carry more orbit signatures is invalid, and `group_single_attestations` skips orbit singles once the cap is reached (`OrbitAttestationLimitPqTest` ports `stop_at_orbit_limit` and `invalid_block_over_orbit_limit`).
+  - `compute_validator_deposit_pubkey`, `LEGACY_DEPOSIT_PUBKEY_DOMAIN` `0x02`, core entry by quorum drift, `initialize_attesting_sets` at genesis (the core in rank order), MaxEB back to Electra's, `CORE_SIZE` 7,168 and `ORBIT_SIZE` 1,024.
+  - Leaf counters start past the first leaf of a key's range, which signs the EIP-8483 proof of possession.
+  - `CHURN_LIMIT_QUOTIENT_GLOAS` is read as a `UInt64`, since the vectors set it to 2^40.
+- Vectors: the new `xmss/verify` (8, general preset) and `random` (16) suites run. The spec no longer ships `ssz_static` `XMSSSignatures` and `Deposits`.
+- Devnet keys from a mnemonic (ERC-8517), as Prysm and Lodestar take them: `--Xinterop-pq-mnemonic-file` gives interop validator i the seeds of account i, and `teku genesis mock --Xpq-mnemonic-file` writes the genesis with them. `--Xexecution-block-hash` and `--Xexecution-gas-limit` set the genesis bid from a real execution genesis.
+- ERC-8519 keystores (eth2-val-tools `pq-keys`) load through `--validator-keys` as PQ validators with no BLS key, for genesis built by eth-beacon-genesis (orb-devnet-0 feedback). See the runbook's "ERC-8519 keystores". FOCIL (EIP-7805), declined for Hegotá, is removed: Heze has no configuration of its own, and Teku ignores FOCIL's keys.
+- Checks: PQ spec unit tests 224, other modules' PQ tests 10,775 (before the last rule changes; targeted reruns after them pass), and every PQ vector Teku runs at `eda0e51e`: 9,009 tests, 0 failures, 948 skipped (fast confirmation 194, fork 39, fork choice 9, networking 9, `ssz_static` types Teku never runs 664, transition 33). Generating the minimal vectors, 2 phase0 fast confirmation spec tests fail and write none.
+
+**Interop**
+
+- This branch at `20abf3f027`, on `origin` as `orb-devnet-0`, was tested on 2026-12-16 and is fully compliant.
+- Teku + Lodestar (`nflaig/orb-devnet-0-impl`, PR 11176 at `0f2b0bd796`, built locally), the same setup: both read the genesis to the same block, state and body roots, and their validators find their keys. Over 130 slots, with no slot missed, Teku proposed 55 blocks and Lodestar 77, each imported by the other with valid payloads; both justified epoch 3 and finalized epoch 2 on the same root (`0xf557f0ea…`). Neither holds two thirds of the stake, so finality needs the other's XMSS attestations. Lodestar's only errors came at genesis, its proposer preferences and first attestations sent before Teku subscribed to gossip. At `0f2b0bd796` Lodestar does not compile (`packages/era/src/era/reader.ts`, TS2322 at lines 87 and 122); the run cast the two return values.
+
+**Key loading on orb-devnet-0 (2026-12-16 to 17)**
+
+- On 2026-12-16 orb-devnet-0's keys moved to XMSS leaves 0:1048575 (ethereum-package `pq-orb` at `7a4b4050`). Teku built every key over a fixed 0:65535, refused the keystores and exited at startup (#12004). `79b7e5ced9` added `--xmss-leaves` and `--vrf-slots`. ethereum-package passed Teku no PQ flags then; since ethpandaops/ethereum-package#1571 (merged 2026-12-17) it passes `--xmss-leaves`, `--vrf-slots` and, when `xmss_cache_url` is set, `--xmss-cache-url`, both to validators in the beacon node and to a separate validator client.
+- Then the nodes started, but slowly. A key over 2^20 leaves takes about 21 s to build and the validator client builds 4 at a time, so the Teku nodes with 1,000 to 1,217 validators spent 1 to 3 hours loading keys after the deploy, and did no duties until every key had loaded. The cost of one key was known when `79b7e5ced9` was written. Multiplied out at the devnet's validator counts, it was 1,000 × 21 s ÷ 4 ≈ 1.5 hours, but nobody did that sum.
+- Paul Harris fixed it:
+  - #12006, `797cb1e570`, loads each key from the network's published caches (`--xmss-cache-url`, 20,488 bytes per account, one range request per 64 accounts). That takes about 25 s for 1,087 keys instead of about 1 h 50 min.
+  - #12007, `070af925c0`, keeps each VRF tree in `pq-keys/<BLS key>.vrf-cache`, which saves about a minute at each restart of a node with 1,000 validators.
+- `ethpandaops/teku:orb-devnet-0` was rebuilt on 2026-12-17 at 03:53 UTC, after both had merged. Teku exits on an option it does not know, so an image from before #12006 fails on the `--xmss-cache-url` that ethereum-package now passes.
+- For later changes:
+  - Give startup costs at the devnet's validator counts (about 1,000 a node), not per key.
+  - A flag the devnet needs does nothing until ethereum-package's Teku launchers pass it, so check them when adding one.
+  - Validators do no duties until every key has loaded.
+
+**Telemetry (2026-12-15)**
+
+orb-devnet-0 asks every client for `--telemetry-events=cl,orbit,cl-attestation`, by pq-measurement-spec at `fbd0188` (registry 0.19.0, `eth.telemetry/0.6`). [pq-devnet-runbook.md](pq-devnet-runbook.md) says what each profile reports.
+
+- `cl`, `cl-ptc` and `cl-attestation` are `pq-devnet-2`'s, ported in `771df6b629`. Two fixes since: `client_revision` read `teku/teku/v…`, and leaving or rejoining every attestation subnet (out of sync and back, shutdown) was reported as a snapshot that differs from the history it continues, which the spec rejects; each subnet is now its own `unsubscribe` or `subscribe`.
+- `orbit` is new: proposer duties from the validator client in the node's process, each block the node builds with its attestation packing (`AttestationUtilPq` counts eligible and selected signatures by core and orbit), and the attestation signature phase of each PQ block it imports (`AttestationSignaturePhase` observes `BlockProcessorPq` while recording). It starts at the first PQ slot and publishes a new context when the fork digest changes.
+- Checked live, two Teku nodes with 32 validators each, minimal preset, 6-second slots, both exporting to a local OTLP receiver: over 67 slots, with one node restarted, 2,373 records. The spec's schemas and `validate_orbit`, and `cl`'s sequence checks, found no problem but the subscription snapshot, now fixed. Each of the 66 slots proposed has one duty on its proposer's node, one built attempt with its packing, a `valid` verification on both nodes and a `published` duty joined to its CL publication. The restarted node's open duties close with no record (counted as lost); the new process schedules its duties again.
+- Not reported: `missed_deadline` (Teku has no proposal deadline); attester slashings' reserved signatures are `not_applicable`.
+
+**What works today**
+
+- **PQ milestone (B):** `SpecMilestone.PQ` after Heze, its config and presets (minimal, mainnet), `--Xnetwork-pq-fork-epoch`. `SpecLogicPq` builds PQ's own helpers, epoch processor and block processor, and no sync committee or light client util.
+- **PQ containers (D):** `SchemaDefinitionsPq` gives PQ's schemas since D9.
+  - `ValidatorPq` and `BuilderPq` (40-byte XMSS keys, `vrf_root`; 36 bytes until 2026-12-15), the preregistrations and the new request containers, PQ's `ExecutionRequests` with request types `0x00`–`0x09`.
+  - The attestation family with one XMSS signature per attester, `AttestingSet`, and the PTC window of `PTC_SIZE_PQ`.
+  - `BeaconStatePq` (53 slots, 9 gaps) and its mutable view, the PQ block body (13 slots, 6 gaps) with a `VRFProof` as its RANDAO reveal, and its builder.
+  - Removed fields throw (`getEth1Data()`, sync committees, `getRandaoReveal()`, …). Exits, BLS changes and payload attestations read as empty lists.
+  - The upgrade from Heze refuses with "PQ starts at genesis only": it would copy the eth1 fields that the PQ state does not have. Phase U adds the spec's upgrade.
+- **Shared types (C):** `Validator` and `Builder` are interfaces. `SignedBeaconBlock`, `SignedBeaconBlockHeader`, `ProposerSlashing`, the bid, envelope, proposer preferences and PTC message each keep one class whose schema decides a BLS or an XMSS signature.
+- **PQ reference vectors (C5):** generated locally from the pinned commit and run with `-Dteku.ref-test.root-dir` (`eth-reference-tests/PQ.md`).
+  - The minimal set: 9,109 tests, 416 MB, about 31 minutes on six workers. They carry real leanXMSS signatures from pruned test keys; `bls_setting: 2` tests carry the stub.
+  - 4 spec tests fail at the pin and write no vectors, all fast confirmation (`test_ffg`: two `..._fails_with_new_validator_activated_in_head_state`; `test_is_one_confirmed`: `..._inactive_attester_not_in_balance_source`, `..._inactive_non_attester_not_in_balance_source`).
+  - `ssz_static`: every type Teku has passes, minimal and mainnet (6,860 minimal and 361 mainnet tests, 0 failures). 7 are types Teku never runs (`PowBlock`, `Eth1Block`, `NewPayloadRequest`, the partial-column ones). The mainnet set is only `ssz_static`, 403 cases; the spec skips mainnet `XMSSSignatures` as too slow.
+- **PQ state helpers (E1–E4):** `PredicatesPq`, `MiscHelpersPq`, `BeaconStateAccessorsPq` and `BeaconStateMutatorsPq`: the padded signing root, VRF leaves and proofs, legacy and deposit keys, the maximum effective balance from the credentials, the attesting set accessors and totals, core ranks, PQ's flag weights, an XMSS key-to-index cache, and the registry mutators. Checked against known answers from the spec on crafted states.
+- **PQ epoch processing (E5–E7):** `EpochProcessorPq`, `ValidatorStatusFactoryPq`, `RewardsAndPenaltiesCalculatorPq` and `AttestingSets`.
+  - The core and orbit update every epoch, with the core's entry churn.
+  - Justification counts the core's target votes against the current core.
+  - Flag rewards are weighed against the previous attesting set; orbit flag deltas are scaled by the candidate count over the orbit size; inactivity penalties are not scaled.
+  - Deposits name XMSS keys, or BLS keys whose new validators exit at once. Preregistrations expire by the latest payload bid's epoch.
+  - Vectors: all 169 minimal `epoch_processing` cases with states pass as a single step, and the 164 that also ship a whole epoch pass that too. 6 `attesting_set_update` cases ship no states: they check the spec's own functions, and unit tests cover their rules.
+- **PQ block processing (F1–F6):** `BlockProcessorPq`, `OperationSignatureVerifierPq`, `AttestationUtilPq`, `ExecutionPayloadVerifierPq` and `ExecutionRequestsProcessorPq`.
+  - Blocks, proposer slashings, bids and envelopes are signed with leanXMSS; a self-built bid carries the all-zero signature. The XMSS verifier comes from the spec config, and the checks Teku runs with a no-op BLS verifier (block replay and production) skip XMSS too.
+  - RANDAO takes the proposer's VRF proof for the slot. Operations are checked against the signature limits, then proposer slashings, attester slashings and attestations run, in that order; there are no exits, BLS changes, payload attestations or sync aggregate.
+  - An indexed attestation holds its indices in validator order and one XMSS signature for each. The proposer's reward counts PQ's weights and the attester base reward.
+  - Requests name keys by 48 bytes: the XMSS prefix and key, or a legacy BLS key. Deposits check and consume a preregistration; builder deposits need no signature, and a legacy key's new builder exits at once. Preregistrations and voluntary exits come as requests.
+  - The requests of a FULL parent from before the upgrade must match the root of Heze's seven lists, with no preregistrations or exits.
+  - Vectors: all 443 minimal `operations` cases pass, and the 169 `epoch_processing` cases still do.
+- **Whole PQ blocks (F7):** PQ has no sync committee, so `SpecLogicPq` has no sync committee or light client util, and a PQ block skips Capella's check of BLS changes against pending deposits. `SyncCommitteeMetrics` reads the optional sync aggregate. The rewards vectors run with `RewardsAndPenaltiesCalculatorPq`.
+  - Vectors: all 65 `sanity/blocks`, 17 `sanity/slots`, 5 `finality` and 46 `rewards` cases pass.
+  - Every PQ vector Teku runs passes: 7,966 tests, 0 failures. The 1,331 skipped are fork choice (99), networking (236), fast confirmation (153), fork (38) and transition (7) for later phases, the 792 cases of the seven `ssz_static` types Teku never runs (750 minimal, 42 mainnet; this page said 750 until G4), and the 6 stateless `attesting_set_update` cases. The spec writes no `random` vectors for PQ.
+- **PQ genesis and chains in tests (F8):**
+  - `GenesisStateBuilderPq` builds a PQ genesis as the spec's test helper `create_genesis_state` does. The spec has no PQ genesis function.
+    - Validators at or above `MIN_ACTIVATION_BALANCE` are active and form the core of epochs 0 and 1 in rank order (`initialize_attesting_sets`), with an empty orbit.
+    - The bid names the execution genesis block hash, and 8 builders have 2 × `MIN_DEPOSIT_AMOUNT` each.
+    - Execution payloads are all available, and the PTC window and proposer lookahead are filled.
+  - `PqTestKeys` holds the spec's test keys: XMSS seeds from the index, pruned to leaves 2^15 ± 2^9 and signing at 2^15; builders use the XMSS key of validator 512 + i. `PqTestGenesis` adds the spec's withdrawal credentials and builder addresses.
+  - A 64-validator minimal genesis equals the spec helper's state: state root `0x58768f43…ba48` at `eda0e51e` (`0xf15882db…3d05` at `60cdd0746`), keys, VRF roots, credentials, builders, body root, attesting sets and proposer lookahead.
+  - `ChainBuilder` starts PQ chains from that genesis. `BlockProposalTestUtil` reveals the proposer's placeholder VRF proof and signs blocks with XMSS; bids are self-built with the zero signature, envelopes are signed by the proposer, and parent requests are empty. `AttestationGenerator` gives one attestation per slot, with every committee and one signature per attester.
+  - A chain of 64 validators justifies and finalizes in about 10 seconds. Replayed with every signature checked, it reaches the same state roots; a block signed with another key fails.
+  - `DataStructureUtil` builds random PQ states (every validator in the core), validators, builders, blocks, bodies, attestations and ePBS messages with random XMSS signatures and VRF proofs. Other forks draw the same random values as before: the hash roots of 17 random builders for Phase0 to Heze are unchanged.
+  - Bug fixed: `SchemaDefinitionsPq` handed out Gloas's body builder, which built a Gloas body from the PQ schema. It now gives `BeaconBlockBodyBuilderPq`.
+- **PQ fork choice (G):** `BeaconStateUtilPq`, `ForkChoiceUtilPq` and the protoarray's `ForkChoiceModelPq`.
+  - A vote weighs the effective balance of its validator if the validator is in the unslashed core of the justified state's current epoch (`get_fork_choice_indices`), and nothing otherwise.
+  - Proposer boost and the re-org thresholds come from the unslashed core's stake (`calculate_committee_fraction`), and `is_head_weak` adds the equivocating weight of the core only. Checked against the spec on a crafted state.
+  - PTC votes: `PTC_SIZE_PQ` per block, with timeliness and data-availability thresholds of half of it. PQ blocks carry no votes, and a PTC message from the wire is checked with the validator's XMSS key.
+  - `should_extend_payload` lets the PTC overrule a proposer that built on the empty payload only by a margin (`has_payload_vote_margin`): votes in favor minus votes against must exceed `PROPOSER_SCORE_BOOST` percent of `PTC_SIZE_PQ`, 3 of 8 on minimal and 12 of 32 on mainnet.
+  - PQ attestations reach fork choice through the existing paths: `AttestationUtilPq` verifies their XMSS signatures and gives the indexed attestations of blocks. Until H1, a `SingleAttestation` from gossip took Electra's path, which checks a BLS signature.
+  - Bug fixed: `AnchorPoint.fromGenesisState` gave the genesis block an empty BLS signature, which the PQ schema refuses, so a PQ node could not start from its genesis state. Genesis and anchor blocks now take the empty signature of their schema's kind.
+  - Vectors: 91 of the 93 minimal `fork_choice` cases outside `upgrade` pass. The other two need Gloas's early-equivocation check in `should_apply_proposer_boost`, which Teku lacks on Gloas too (issue 10608):
+    - `should_apply_proposer_boost_withheld` is skipped for every fork;
+    - `reorg/include_votes_another_empty_chain_with_enough_ffg_votes_previous_epoch` is a known failure. Its Gloas case is excluded for the same reason, and the spec with only that check removed picks Teku's head at the step where Teku differs.
+  - The 6 `upgrade` cases wait for phase U. `payload_boost`, PQ's own suite, passes all 9 cases.
+  - After G4, every PQ vector Teku runs passed: 8,057 tests, 0 failures. The 1,240 skipped were networking (236), fast confirmation (153), fork (38), the 8 fork choice cases above and transition (7), the 792 `ssz_static` cases of types Teku never runs, and the 6 stateless `attesting_set_update` cases.
+- **Attestations without aggregation (H):** `AttestationUtilPq`, `BeaconStateUtilPq`, `AttestationStateSelector` and `SingleAttestationPoolPq`.
+  - Gossip: every single attestation goes to the one subnet (`ATTESTATION_SUBNET_COUNT_PQ`). Its committee comes from the head state processed to the target epoch, and a target before the head state's previous epoch is ignored. The attester must be in the committee, and its XMSS signature must verify; the attestation then takes the form of an attestation of one attester, with its one signature.
+  - The pool keeps the first single attestation of each attester for each data, grouped by data in order of first arrival, while the target is the current or previous epoch. An attestation from a re-orged block goes back in as the singles of its attesters. It never aggregates: `createAggregateFor` gives nothing, and a PQ-genesis node builds it instead of `AggregatingAttestationPoolV2`. It holds at most 4 × `ATTESTING_SET_LIMIT` singles, about 124 MB of signatures on mainnet.
+  - Blocks get `compute_block_attestations` (with `is_valid_single_attestation_for_block`, `group_single_attestations` and `compute_attestation_from_group`) from the singles that earn their attester a flag it lacks, in the block's state or from an attestation placed earlier in the block. The previous slot comes first, then the slots still timely for the source flag, then the rest, previous-epoch targets first; within a slot, data with more attesters first. Each single's committee and signature are checked again against the block's state, so a single from another branch is left out.
+  - Tests: the spec's five `test_block_attestations` cases, with lower limits where the spec uses 1,024 validators; the pool's grouping, pruning, size cap, flag rule, priority order and re-org split; each gossip rule that ships no vectors.
+  - Vectors: 28 of the 32 `gossip_beacon_attestation` cases pass. 3 ship no data (they check the spec's own functions, and unit tests check the same rules) and `ignore_payload_pending_el_validation` is skipped for every fork (issue 11153).
+  - After H3, every PQ vector Teku runs passed: 8,085 tests, 0 failures, with 1,212 skipped (networking 208).
+- **Block production (I):** `BlockOperationSelectorFactory`, `AttestationUtilPq.splitAttesterSlashing`, `AttesterSlashingValidator`.
+  - A PQ body takes the slot's VRF proof as its RANDAO reveal, from the block production context; the validator API carries it in K2. The body builder says which fields its fork has, so a PQ body gets no eth1 data, deposits, exits, BLS changes, payload attestations or sync aggregate.
+  - Attester slashings come first. Each pooled slashing keeps the shared indices that are still slashable and not slashed earlier in the block, split into slashings of at most half `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` indices: each index carries its own signature, so any subset is a valid slashing. Attestations fill what the slashings leave of the block's signature budget.
+  - A self-built bid carries the empty signature of its kind (`SignedExecutionPayloadBidSchema.createSelfBuilt`, `hasSelfBuildSignature`): all-zero XMSS on PQ, the BLS point at infinity before.
+  - The pool leaves out, for the block of its own slot, a vote with a non-zero data index, which Gloas's flag rule refuses, instead of failing the block.
+  - Gossip: the attester slashing topic rejects a slashing whose attestations hold more indices together than `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`, before the check for indices already seen. Proposer slashings decode with the fork's schema (`SchemaDefinitions.getProposerSlashingSchema`). Bug fixed: the topic decoded with phase0's schema of BLS-signed headers, so a PQ node could not read a proposer slashing from gossip.
+  - Tests: a produced block within lowered limits holds a split slashing and the attestations that fit, and passes the state transition; the spec's attester slashing gossip cases, with real keys; the split rule.
+  - Vectors: all 12 `gossip_attester_slashing` and 9 `gossip_proposer_slashing` cases pass.
+  - Every PQ vector Teku runs passes: 8,106 tests, 0 failures. The 1,191 skipped are networking (187), fast confirmation (153), fork (38), the 8 fork choice cases above and transition (7), the 792 `ssz_static` cases of types Teku never runs, and the 6 stateless `attesting_set_update` cases.
+- **Keys and signing (J):** `XmssLeafCounter`, `LocalXmssLeafCounters`, `LocalXmssSigner`, `SlashingProtectedXmssSigner`, `PqDerivedKeys`, `PqKeyFactory`.
+  - Leaves: one counter per XMSS key, in `<key>.xmss-leaf-counter` beside the slashing protection files, holding `next_leaf_index: N`. A new counter starts one past the first leaf of the key's range, which signs the EIP-8483 proof of possession (leaf 1 for a full key). The file is written and synced before the signature is made: a failed write gives no leaf. Signing stops past the range's last leaf, and at 2^32.
+  - Signing: blocks, attestations, PTC messages, proposer preferences and envelopes, each over the 40-byte padded signing root with the spec's domain, at a new leaf. Blocks and attestations pass Teku's slashing protection first.
+  - Slashing protection stays keyed by the validator's BLS key, not by the XMSS key as plan 5.11 had it: the EIP-3076 export and the repair tool read every file name in the slashing protection directory as a BLS key, and a devnet XMSS key comes from exactly one BLS key.
+  - Devnet keys (decision e): the XMSS seed is `sha256("leanxmss-seed" ‖ sk)` and the VRF seed `sha256("vrf-seed" ‖ sk)`, checked against #11702's vector. Teku's devnet keys cover XMSS leaves [0, 2^16), about 1 s to build, and VRF slots [0, 2^20), 0.25 s (`PqDerivedKeys`). A pruned key's public key and a pruned tree's root depend on the range, so the genesis Teku writes for M must use the same ranges.
+  - Loading: on a network with PQ, the validator client derives the PQ seeds of each local or interop key, loads its XMSS key from a cache under the validator data directory's `pq-keys` (rebuilt when it holds another key or range; on a first start, an ERC-8519 keystore's key comes from the network's published caches if `--xmss-cache-url` is set), and loads its VRF tree from a cache beside it (`<BLS key>.vrf-cache`, derived again when it holds another seed or slots). Keys added through the key manager API get no PQ keys yet.
+  - Indices: validators the BLS lookup does not find are looked up by XMSS key (`getValidatorIndicesByXmssKey`), from the head state. Bug fixed: a lookup by BLS key threw on a PQ state, whose validators have no BLS key; it now finds nothing. The remote validator API does not serve the XMSS lookup.
+  - J4: the XMSS cache reloads and refuses another key's cache. A devnet whose genesis eth-beacon-genesis writes publishes a cache of every key, which Teku loads with `--xmss-cache-url` (#12006). For a genesis Teku writes there are none to fetch.
+  - Risk: two pruned keys of one seed share the one-time keys of the leaves both cover. A validator only signs once its XMSS key is found in the state, so a key built over another range never signs.
+  - Tests: the spec's `test_xmss_leaf_counter` cases; a restart never reuses a leaf; a failed write gives no leaf; 200 concurrent takes are distinct; each signed message verifies with the spec's checks (the block passes the state transition). After J5: spec 2,977 tests, validator client 821, beacon validator 411, 0 failures.
+- **Validator duties (K):** `DutyPublicKeys`, `PqDutyKeys`, `AttestationProductionDuty`, `BlockProductionDuty`, `BlockContainerSignerPq`, `ExecutionPayloadDuty`, `PayloadAttestationProductionDuty`, `ProposerPreferencesPublisher`.
+  - Duties: a PQ state holds no BLS keys, so the beacon node's attester, proposer and PTC duties of a PQ validator name an all-zero key (`PQ_DUTY_PUBLIC_KEY`), and the validator client finds its own PQ validators by the duty's index. Bug fixed: the duty builders read each validator's BLS key from the state, which threw on a PQ state. Attester duties come from the epoch's attesting set, so a validator outside it has none.
+  - Attesting: a `SingleAttestation` signed with XMSS. No aggregation duty, selection proof or committee subscription.
+  - Proposing: the validator client computes the slot's VRF proof from its VRF tree and asks for a block with `createUnsignedPqBlock`, which only the in-process beacon node serves. It signs the block, and the envelope of a self-built payload, with XMSS. A slot outside the VRF tree's range fails the duty.
+  - PTC messages and proposer preferences are signed with XMSS.
+  - Off on PQ: sync committee duties (PQ has no sync committee util), aggregation, signed voluntary exits (the key manager API refuses them: a PQ validator exits with an execution layer request), and external signers (the validator client fails at startup).
+  - Tests: attester duties only for each epoch's attesting set, on committees the spec computes; proposer and PTC duties by index; duties renamed only for owned PQ validators; each duty's message carries the XMSS signature its signer gave, and the BLS signer is never asked; the VRF proof sent verifies against the tree's root. After K4: spec 2,977 tests, beacon validator 416, validator client 839, remote 320, 0 failures.
+- **Networking (L):** `GossipForkSubscriptionsPq`, `MetadataMessagePq`, `GossipValidationHelper`, `BlockGossipValidator`, `HistoricalBatchFetcher`, `AttestationStateSelector`.
+  - Topics: `beacon_block`, `beacon_attestation_0`, `proposer_slashing`, `attester_slashing`, `data_column_sidecar`, `execution_payload`, `payload_attestation_message`, `execution_payload_bid` and `proposer_preferences`, plus the execution proof topic when it is on. No aggregate, sync committee, BLS change, voluntary exit or light client topics: publishing to them does nothing. A PQ-genesis node subscribes to its one attestation subnet for good, and `MiscHelpersPq` gives subnet 0 to the node-based subscriber too. Gossip scoring gives that subnet the whole attestation weight and rate, not 1/64 of it.
+  - `MetaData` v4 (`seq_number`, `attnets` with bit 0 only, `custody_group_count`) at `/eth2/beacon_chain/req/metadata/4/`. No sync committee subnet goes into the ENR, so it has no `syncnets`.
+  - XMSS on gossip: the block's proposer, envelope, bid and proposer preferences signatures. A block over the signature limits is rejected (`has_valid_signature_counts`) before its parent is looked up. Bugs fixed: these checks read BLS keys, which throw on a PQ state, so a node could not publish its own PQ blocks; a bid's builder exit check read the BLS key of a PQ builder and Gloas's execution requests. It now matches the exit request's XMSS key (`request.pubkey[12:]`).
+  - Backfill checks each PQ block's XMSS signature at once, about 12 µs each, instead of batching BLS. Teku does not check backfilled envelope signatures on Gloas either, so `verify_backfilled_execution_payload_envelope_signature` needs nothing.
+  - Bug fixed (since H1): fork choice took its attestation state from the gossip rule, the head state processed to the target epoch. A PQ committee depends on its branch's attesting set, so a vote on another branch was checked against the head branch's committee. Fork choice now reads the target checkpoint's state, as `validate_on_attestation` does. `fork_choice/get_head/filtered_block_tree` caught it; this page said every PQ vector passed after H3 and I, but that case had failed since H1.
+  - Vectors: all 12 networking suites run. Pass: 32 `gossip_beacon_block`, 29 `gossip_execution_payload_envelope`, 13 `gossip_payload_attestation_message`, 25 `gossip_proposer_preferences`, 12 `gossip_data_column_sidecar`, 11 `get_custody_groups`, 5 `compute_columns_for_custody_group`, and the 49 attestation and slashing cases of H and I. 48 of 49 `gossip_execution_payload_bid` pass: `valid_on_head_parent_proposer_equivocation` is a known failure, since Teku's `is_bid_compatible_with_head` lacks the proposer-equivocation case on Gloas too (issue 10608). The 7 `gossip_partial_data_column_sidecar` cases are skipped for every fork (issue 10578).
+  - Every PQ vector Teku runs passes: 8,281 tests, 0 failures. The 1,016 skipped are fast confirmation (153), fork (38), the 8 fork choice cases above, networking (12: the 4 attestation cases of H, the bid case and the 7 partial column cases), transition (7), the 792 `ssz_static` cases of types Teku never runs, and the 6 stateless `attesting_set_update` cases. The Gloas `fork_choice` and networking release vectors still pass (774 tests).
+  - Tests: the topic set and what is not published; subnet 0 for every node; `MetaData` v4's encoding and protocol; each XMSS gossip check, with real keys; the signature limits; a backfilled block signed with another key fails its batch; fork choice's state for a vote on another branch. After L5: spec 2,982 tests, statetransition 3,490, networking 1,168, sync 471, beacon chain 98, p2p 384, 0 failures.
+- **One node, then two (M):** `TekuConfiguration`, `WeakSubjectivityInitializer`, `ValidatorClientService`, `BeaconChainController`, `GenesisStateBuilder`, the Beacon API.
+  - M1 refuses at startup what a PQ network does not support: `PQ_FORK_EPOCH` other than 0 (the upgrade is phase U), checkpoint sync, an initial state other than genesis, fast confirmation, and a validator client outside the beacon node's process.
+  - M2 starts only PQ's services. A PQ node serves no light clients, even with the light client server on (the default); does not run the sync committee pools on slots; does not follow eth1 deposits; and refuses voluntary exits and BLS changes from its pools (`DisabledOperationPool`), over the Beacon API too. Found by running one node to finality: the light client server and the deposit provider threw on the first finalized checkpoint.
+  - Interop and `teku genesis mock` build a PQ genesis (`GenesisStateBuilderPq`) when the genesis milestone is PQ. Each validator gets the XMSS key and VRF root Teku's validator client derives from its interop BLS secret key, or since 2026-12-15 from an ERC-8517 mnemonic, over the devnet's ranges, so an interop node signs for the validators the genesis holds.
+  - M3: `PqSingleNodeTest` runs one node with 64 validators, real XMSS, minimal preset: it finalizes epoch 2 by epoch 4, and after a restart every validator signs on from its stored leaf counter and the chain justifies again. A node runs as a process of its own (`PqNodeProcess`): two nodes cannot start in one JVM, as each registers the JVM metrics in Prometheus's global registry.
+  - M4: `PqTwoNodesTest` runs two nodes with 32 validators each. Neither can justify alone, so finality on the same root shows they take each other's blocks, payloads and XMSS-signed attestations over gossip. Both tests take about 6 minutes, side by side.
+  - M5: the Beacon API's validator JSON (`StateValidator`) carries a PQ validator's XMSS `pubkey` and its `vrf_root`, as the spec's container does, and validator ids take XMSS keys. On a PQ network, block headers carry the XMSS signature, proposer slashings are of XMSS-signed headers, and a block's attestations carry their XMSS signatures. The validator client finds its PQ validators' status by XMSS key, so its "no index" warnings stop once they are in the state.
+  - OpenAPI: the PQ envelope, blinded envelope and envelope contents took Gloas's names with other fields, which broke the swagger document; they are now `...Pq`. The OpenAPI snapshots gain the 27 PQ types, missing since D9.
+  - Probing a live two-node network's Beacon API found five more, now fixed: block rewards threw on a block without a sync aggregate; sync committee rewards threw instead of a 400; the payload attestation pool tried to aggregate XMSS-signed PTC messages (PQ blocks carry none, so it gives none); the bid, PTC message and preferences events named Gloas whatever the fork (Heze's too); attestation rewards read Altair's weights and divisor and named validators by BLS key. Blocks, headers, states, validators, committees, duties, pools and events serve PQ JSON; block production over REST answers 400, as only the in-process validator client gives a VRF proof.
+  - M6: [pq-devnet-runbook.md](pq-devnet-runbook.md) says how to run one node, two nodes, and nodes from a genesis Teku writes (`teku genesis mock` with a config file whose forks are all at epoch 0).
+  - Kurtosis: two Teku nodes with 32 validators each finalize under Kurtosis, from `ethpandaops/ethereum-package`'s `pq` branch with a patch kept here, in [kurtosis/](kurtosis/), and not upstream. A Teku image writes the `pq-orbit` genesis in place of the package's, which is upstream `pq`'s. The nodes have no execution client: each runs Teku's execution layer stub. Two runs finalized epoch 2 about 3 minutes after genesis, the nodes having found each other by discovery.
+- **leanXMSS (`infrastructure/xmss`):**
+  - Keys are 40 bytes and signatures 2,264 (36 and 1,894 before 0.24). Messages must be 40 bytes, the spec's padded signing roots.
+  - Signing works over a pruned leaf range, and signatures verify at any leaf.
+  - Signing-key caches save and reload.
+  - Checked against the spec's `xmss_kat.json` and against a pruned key built the way the spec's test helpers build theirs.
+- **VRF (`infrastructure/xmss`):**
+  - Trees are depth 32 over SHAKE256, with 40-byte nodes and 33-part proofs; tree caches save and reload.
+  - lean-pq's tree is the spec's:
+    - secrets and low siblings equal `compute_vrf_secret` and `compute_vrf_node`;
+    - its proofs pass the spec's `is_valid_vrf_proof`;
+    - one full tree's root agrees three ways: the spec's rules, lean-pq natively, and Teku's `VrfTree`. The Teku check is an opt-in test: `TEKU_XMSS_FULL_VRF_TREE=true`, about 16 minutes.
+- **SHAKE256:** `Hash.shake256(input, outputLength)` in `infrastructure/crypto`, checked against the spec's `shake256`.
+- **ERC-8517:** XMSS and VRF seeds derived from a mnemonic (`infrastructure/bls-keystore/.../pq/`).
+
+**Measured** (lean-pq 0.24.0-beta.1, this machine, one thread, measured on `pq-fast` in S1; 0.23.0-beta.3's figures in brackets)
+
+| Operation | Cost |
+|---|---|
+| XMSS key build | 49,000 leaves/s (60,600): 21.4 s for 2^20 leaves (17 s), about 24 h for a full key (20 h) |
+| XMSS sign / verify | 26.7 ms (25) / 14.3 µs (12) |
+| XMSS cache of 2^20 leaves | 20,488 bytes (18 KB), loads in 1.6 ms (under 1 ms) |
+| Full VRF tree | 1,040 s, about 17 min (16 min) |
+| VRF proof / verify | 0.28 ms from a tree pruned to 2^20 slots / 0.0072 ms (0.006) |
+
+**Open decisions** (defaults in plan section 0)
+
+| # | Question | Default |
+|---|---|---|
+| a | Milestone name | `PQ` |
+| b | How the first devnet starts | PQ at genesis; the Heze upgrade later (phase U) |
+| c | Heze catch-up (EIP-8015, EIP-8483) | Only for phase U, agreed with the Teku team. FOCIL is out of Heze here already (U3) |
+| d | Genesis attesting sets | Agree with the other clients and the genesis tool |
+| e | Devnet keys | ERC-8517 seeds over the network's XMSS leaves and VRF slots (`--xmss-leaves`, `--vrf-slots`; by default 0:65535 and 0:1048575, orb-devnet-0 now 0:1048575 and 0:1048575): from ERC-8519 keystores (`--validator-keys`), or from a mnemonic for interop validators (`--Xinterop-pq-mnemonic-file`). Other local keys still derive them from the BLS secret key |
+| f | Fast confirmation | Refused on PQ in version 1 |
+| g | Beacon API | Read-only PQ JSON only |
+
+**Checked for later steps**
+
+- **State diff engine (D6):** `infrastructure/state-diff` works on any schema, and `ProgressiveContainerDiffPropertyTest` already covers progressive containers with gaps. Nothing outside that module uses it yet, so PQ needs no change.
+- **Readers of removed body fields (D8):** the block processors read the eth1 data, deposits and sync aggregate; F replaces them for PQ. Two other readers would throw on a PQ block:
+  - `SyncCommitteeMetrics` (`services/beaconchain`) called `getSyncAggregate()`. F7 switched it to `getOptionalSyncAggregate()`.
+  - `LightClientUtil` reads the sync aggregate. The light client is off on PQ (M2).
+  - `OperationsReOrgManager` and `BlockImporter` read `getVoluntaryExits()`, which is empty on PQ, so they need nothing.
+- **Block production (I):** `BlockOperationSelectorFactory` called builder setters that PQ's body builder refuses (eth1 data, deposits, exits, BLS changes, sync aggregate, payload attestations). I1 asks the builder which fields its fork has (`supportsVrfRandaoReveal`, `supportsEth1DataAndDeposits`, `supportsVoluntaryExits`).
+- **PTC thresholds (G2):** `SpecConfigGloas`'s timeliness thresholds are half of `PTC_SIZE`. PQ's thresholds and margin live in `ForkChoiceModelPq`, not in `SpecConfigPq`: that config is also the Gloas milestone's config object, so overriding them there would change pre-upgrade blocks in phase U.
+- **Fork choice across the upgrade (G → U):** three PQ fork-choice rules only matter on a network that upgrades from Heze.
+  - `validate_on_attestation` refuses targets before `PQ_FORK_EPOCH`. Teku picks the fork choice util by the attestation's slot, so a pre-upgrade attestation would reach the Gloas util: U must refuse it by the store's time.
+  - The margin applies to a Heze block's votes too once the store is past the upgrade, measured against that block's `PTC_SIZE` votes (`test_fork_choice_pre_upgrade_payload_vote_margin`). Teku picks the protoarray model by block slot, so a Heze block gets no margin today.
+  - `get_checkpoint_state` advances a pre-upgrade checkpoint through the upgrade (U7).
+- **Fast confirmation on PQ (G, decision f):** the spec changes the fast confirmation functions too (core-only scores, committees from ancestors). Teku has not changed them; fast confirmation is refused on PQ (M1) until O4.
+- **Max effective balance (E2):** Electra's `isPartiallyWithdrawableValidator` hard-codes `MAX_EFFECTIVE_BALANCE_ELECTRA` for compounding credentials. PQ's maximum comes from bytes 1–2 of the credentials, so `PredicatesPq` overrides it as well as `get_max_effective_balance`.
+- **What "active" means (E6, plan 5.6):** the plan had `ValidatorStatusFactoryPq` set "active" from the attesting sets. Registry updates read "active" as `is_active_validator` (ejections, the activation queue), so `ValidatorStatus` keeps that meaning and `ValidatorStatusPq` adds the place in the attesting sets. Eligibility, participation and the totals read the place.
+- **Progressive totals (E6, G1):** `ProgressiveTotalBalancesAltair` counts every active validator. PQ keeps none, so `calculateBlockCheckpoints` builds the statuses on each call. G1 measures that cost for fork choice.
+- **Flag weights (F, H, M):** PQ's weights are 15/26/15 with no sync reward. Epoch rewards and, since F3, the proposer's attestation reward read them from `MiscHelpersPq`. Since M5 the rewards API's `EpochAttestationRewardsCalculator` reads them too, with PQ's divisor (the previous epoch's attesting balance) and base reward; its ideal rewards are a core validator's, as an orbit validator's are scaled. PQ's pool orders by the flags a single earns, not by `RewardBasedAttestationSorter`, so the `attestation` vectors keep skipping the sorter check on PQ.
+- **Rewards API outside PQ:** `EpochProcessorBellatrix` overrides only the two-argument `getRewardAndPenaltyDeltas`. The rewards API calls the three-argument one, which builds Altair's calculator with Altair's inactivity quotient. PQ overrides both. Not fixed here.
+- **Key caches across forks (E7):** the validator index caches are shared by the states of every fork since a common ancestor, and a cache hit only checked the index was in range. PQ's XMSS cache now checks the key at a cached index and scans on a mismatch, since deposits look keys up in consensus. The BLS `ValidatorIndexCache` has the same shape upstream.
+- **The switch came early (F1):** F7 was to switch `SpecLogicPq` to the PQ classes. Only PQ tests build a PQ spec, so F1 switched it and the vectors run the classes through the spec. F7 did the rest: no sync committee or light client util, the guarded readers, and whole blocks.
+- **Vectors that schedule the fork later (F6):** four `parent_execution_payload` cases set `PQ_FORK_EPOCH: 1` so the parent's bid comes from before the upgrade, while the state is a PQ state at epoch 0. The spec's tests call the test fork's functions whatever the epoch, so the operations harness now takes the test's milestone, not the milestone of the state's slot. The 4,415 minimal and mainnet `operations` cases of phase0 to Gloas still pass.
+- **XMSS outside block processing:** gossip verifies XMSS for single attestations since H1 and for blocks, envelopes, bids and proposer preferences since L3. `isValidIndexedAttestationAsync` verifies XMSS synchronously on PQ, about 12 µs for each attester.
+- **Verified-signature cache (H1, plan 5.8):** not built. A verification takes about 12 µs, so a full mainnet block's 1,152 signatures take about 14 ms on one core, and block production checks the singles it packs once more. Worth building if M shows import or production time matters.
+- **Inclusion record (H2, plan 5.8):** the plan had the pool keep a record of inclusion for the "earns a new flag" rule. The block's state already holds each attester's flags, so the pool reads those and keeps none; a single stays until its target is too old. The guide does not order the slots within its second and third groups; the pool takes the oldest first, as it is the first to lose the source flag.
+- **Block production with attester slashings (H3 → I1):** `BlockOperationSelectorFactory` picked attestations before attester slashings and called the pool without them. Since I1 it picks the slashings first and passes them (`AggregatingAttestationPool.getAttestationsForBlock(state, forkChecker, attesterSlashings)`), which only the PQ pool uses.
+- **Remote validator clients (K → M1):** `createUnsignedPqBlock` and the lookup by XMSS key are served in process only, and duties name the all-zero key over REST. M1 refuses a remote validator client on a PQ network.
+- **Attestations across the upgrade (H → U):** the gossip rule that ignores a target before `PQ_FORK_EPOCH` is not implemented, and a node picks its pool by its genesis milestone, so a network that upgrades to PQ keeps the aggregating pool. Neither matters for a PQ-genesis network.
+- **Sync committee callers (F7 → K, L, M2):** with no util on PQ, `Spec.getSyncCommitteeUtilRequired` and `getLightClientUtilRequired` throw at a PQ slot. Their callers must skip PQ or not start on it. `ChainBuilder` builds PQ blocks without a sync aggregate since F8; only its opt-in sync committee helpers throw on PQ. Still to do: `ValidatorApiHandler`, `SyncCommitteeDutyLoader`, `LocalSigner`, `ExternalSigner` (K); `SignedContributionAndProofValidator`, `ValidatableSyncCommitteeMessage`, `SyncCommitteeContributionPool`, `SyncCommitteeMessagePool`, `SyncCommitteeStateUtils` (L). M2 keeps the light client server off on PQ, which also keeps `KvStoreDatabase`'s light client paths unreached.
+- **Sanity vectors without signatures (F7):** `attester_slashings_of_one_validator_at_count_limit` carries stub signatures under `bls_setting: 2`, and the attester slashing check reads the config's verifier, not the one the harness passes. The sanity harness now builds its spec with signatures off for such vectors, as the fork choice harness does. The 1,352 minimal and mainnet `sanity` and `finality` cases of phase0 to Gloas still pass.
+- **Devnet keys (F8, J, decision e):** the spec's test keys are XMSS keys pruned to 1,024 leaves around leaf 2^15, and placeholder VRF trees whose proofs cover slots below 2^16. A validator uses one leaf per signature (`get_next_xmss_leaf_index`), so a pruned key lasts about 1,000 attestations. A full VRF tree takes 16 minutes. J3 settles devnet keys on pruned keys and trees derived from the BLS key, with Teku's ranges (see J above).
+- **What PQ test chains cannot do yet (F8):** `ChainBuilder` refuses a wrong-proposer block on PQ, since the test keys sign as the proposer. PQ test blocks carry no deposits, exits or requests. Test chains still sign every message at leaf 2^15; the J signer takes its leaves from a counter.
+- **Spec type of `CONSOLIDATION_CHURN_LIMIT_QUOTIENT` (E5):** a `uint64` in the spec, an `int` in Teku. The PQ vectors set it to 2^40 to turn churn off, so Gloas's config now reads it as `UInt64`.
+
+**Next**
+
+1. Follow orb-devnet-0: what it needs lands here first, then reaches `pq-fast` as reviewed steps.
+2. Review the yolo move to `eda0e51e`, U3, O1 and O8 into `pq-fast` steps (its plan, 3.6).
+3. Phase U, the upgrade from Heze.
+
+<details>
+<summary>Commits on the branch</summary>
+
+| Commit | Plan entry | Subject |
+|---|---|---|
+| `8ed78f7b7f` | | plan + status |
+| `8c7599573d` | A1 | Add the leanXMSS module with its value types (from `4399c7cd46`) |
+| `55a6a71183` | A2 | Sign and verify with leanXMSS (from `1fbd8072c4`) |
+| `3ffa653bb3` | A3 | Save and reload signing-tree caches (from `ea2a53b04a`) |
+| `b6c732cc87` | A4 | Build VRF trees and proofs with lean-pq (from `a9b0ff4b70`) |
+| `aa98d3b05b` | A5 | Verify signatures at any leaf (from `a0b659939d`) |
+| `ce04bd0d9c` | A6 | Move to lean-pq 0.22.0 (from `ad0c4a4a00`) |
+| `38775eaf5c` | A7 | Derive key seeds from a mnemonic, ERC-8517 (from `f5408070d4`) |
+| `ca2d76b718` | A8 | Move to lean-pq 0.23.0-beta.3 and pq-orbit's XMSS and VRF sizes |
+| `d3582c53f8` | A8 | Add a full VRF tree root to the VRF known answers |
+| `228f13f1e9` | A9 | Add SHAKE256 to the crypto hashes |
+| `1173e015cc` | | Record phase A results in the PQ fast plan and status |
+| `34696a9211` | B1 | PQ Milestone added |
+| `041d9bb1fd` | B2, B3 | Add the PQ config, presets and constants |
+| `d424b0314b` | B2 | Test the PQ config and presets |
+| `7d96ed0f54` | B4 | Create the PQ spec version on Heze logic |
+| `b9148ce478` | B5 | Add the PQ fork epoch option |
+| `13ac7d19a6` | C1 | Make Validator an interface (from `18a4165c3a`) |
+| `062f5df59e` | C2 | Make Builder an interface (port of #11656) |
+| `7c61435fcf` | C3 | Let the signed block and header carry an XMSS signature (port of #11659, #11660) |
+| `a027a40a90` | C4 | Let the bid, envelope, preferences and PTC message carry an XMSS signature (same) |
+| `be30c1454f` | C5 | Run PQ reference vectors from a local directory |
+| `bfdf524f4b` | | Record phases B and C in the PQ fast status |
+| `b581731807` | D1 | Add the XMSS-keyed PQ validator and builder |
+| `6ad7729949` | D2 | Add the PQ preregistrations and their request containers |
+| `4fa9a2b27a` | D3 | Add PQ's ExecutionRequests and its request codec |
+| `74a2bd320c` | D4 | Add the XMSS-signed PQ attestation family |
+| `613aaf0640` | D5 | Add the attesting set and the PQ PTC window |
+| `c5c90dd3bd` | D6, D7 | Add the PQ beacon state and its mutable view |
+| `4a9d97b66a` | D8 | Add the PQ block body and its builder |
+| `2f471e4c8f` | D9 | Switch the PQ schemas on |
+| `6d5697d78c` | | Record phase D in the PQ fast status |
+| `198a553bcf` | E1, E2 | Add PQ's keys, VRF checks, signing root and balance cap |
+| `a75dea3b69` | E3 | Read attesting sets and PQ's totals |
+| `adf41305ad` | E4 | Apply PQ's registry changes |
+| `f436d15f73` | E5 | Update PQ's attesting sets every epoch |
+| `cf44651457` | E6, E7 | Process PQ epochs with core justification, orbit rewards and XMSS deposits |
+| `82c30dbadf` | | Record phase E in the PQ fast status |
+| `db9b040fe3` | F1–F6 | Process PQ blocks with XMSS signatures, VRF RANDAO and PQ's requests |
+| `8d3b3ecc1e` | | Record F1-F6 in the PQ fast status |
+| `4d1bb4430d` | F7 | Run whole PQ blocks without sync committees |
+| `17248c9761` | | Record F7 in the PQ fast status |
+| `c99be8d6e0` | F8 | Build PQ genesis states and chains in tests |
+| `62436a8791` | | Record F8 in the PQ fast status |
+| `876f56e177` | G1 | Weigh fork-choice votes by the core |
+| `ab969652a7` | G2 | Take PTC votes from the wire only, with a margin |
+| `ea22975529` | G3, G4 | Run the PQ fork-choice vectors |
+| `0154226fdc` | | Record phase G in the PQ fast status |
+| `3d4cdb6e1f` | H1 | Validate single attestations on the one subnet |
+| `abb7f2384e` | H2, H3 | Keep single attestations and pack PQ block attestations |
+| `287dbfb2db` | | Record phase H in the PQ fast status |
+| `51c6f348ae` | I1, I3 | Build PQ block bodies with self-built bids |
+| `aa68eb0f14` | I2 | Bound PQ attester slashings on gossip and decode PQ proposer slashings |
+| `f4d6f92350` | | Record phase I in the PQ fast status |
+| `97096dfc2d` | J1 | Count XMSS leaves per key in synced files |
+| `39e3761e90` | J2 | Sign PQ messages with XMSS at a new leaf each |
+| `52a39d4988` | J3, J4 | Derive PQ validator keys from the BLS keys on PQ networks |
+| `b17ddbc0a0` | J5 | Find PQ validators by their XMSS keys |
+| `97ccfc2ad9` | | Record phase J in the PQ fast status |
+| `a9e1b9e071` | K1 | Attest with XMSS on PQ and find PQ validators' duties by index |
+| `f622af2ec6` | K2 | Propose PQ blocks with the VRF reveal and sign them with XMSS |
+| `b949168a65` | K3 | Sign PQ payload attestations and proposer preferences with XMSS |
+| `1b8112eac6` | K4 | Refuse PQ voluntary exits and external signers on PQ networks |
+| `cc67dd0d04` | | Record phase K in the PQ fast status |
+| `2391a8bb5c` | L1 | Gossip the PQ topics on one attestation subnet |
+| `0638eab5e0` | L2 | Serve MetaData v4 without syncnets on PQ |
+| `3e9eb2d886` | L3 | Check XMSS signatures of PQ blocks, envelopes, bids and preferences on gossip |
+| `6bfbf48e4c` | L4 | Verify XMSS block signatures when backfilling PQ blocks |
+| `357304ad99` | L5 | Validate PQ attestations in fork choice against the target checkpoint state |
+| `a283f18b8b` | L5 | Run the PQ networking vectors |
+| `96c068fe53` | L1 | Score PQ's one attestation subnet with the whole attestation weight |
+| `72df8782a8` | | Record phase L in the PQ fast status |
+| `6dd13723ac` | M1 | Refuse at startup what a PQ network does not support |
+| `27b50a3798` | M2 | Start only PQ's services on a PQ network |
+| `96cbd0f3b2` | M3 | Finalize with one PQ node from an interop genesis |
+| `d6456f2d0c` | M4 | Keep two PQ nodes in consensus |
+| `3f3ad9aa77` | M5 | Find PQ validators' status by XMSS key |
+| `ddde2d6290` | M5 | Serve PQ validators, headers, slashings and attestations over the Beacon API |
+| `aef5c32e89` | M5 | Answer the Beacon API's rewards, payload attestations and events on PQ |
+| `8e1025c831` | M6 | Document running a PQ network, under Kurtosis too |
+| `f5b8e13326` | | Merge branch 'master' into pq-fast-yolo (master `2e9ff22110`) |
+| `dc25b7cae1` | S | Move pq-fast-yolo to pq-orbit eda0e51e and 160-bit leanXMSS |
+| `27132492bc` | | Record the orb-devnet-0 move and the Prysm interop run |
+| `99b9120252` | M4 | Record Teku and Lodestar finalizing together on orb-devnet-0 |
+| `771df6b629` | O8 | Port the cl, cl-ptc and cl-attestation telemetry profiles from pq-devnet-2 |
+| `815f388b45` | O8 | Fix the ported CL telemetry's client revision and subnet snapshots |
+| `1a6fa96f47` | O8 | Add the orbit telemetry profile |
+| `4c5df5172a` | O1 | Load ERC-8519 PQ keystores through --validator-keys |
+| `38566d512b` | U3 | Default the FOCIL config values that eth-beacon-genesis leaves out |
+| `b22ee6a064` | U3 | Remove FOCIL, which is declined for Hegota |
+| `20abf3f027` | M4 | Shorten the interop run's slots on request, and record its run without FOCIL |
+| `71bad0616a` | | Bring the plan copy up to pq-fast's and record the tested orb-devnet-0 branch |
+| `79b7e5ced9` | O1 | Take the PQ key ranges from --xmss-leaves and --vrf-slots (#12004) |
+| `797cb1e570` | J4 | Load PQ keys from the network's published caches (#12006, Paul Harris) |
+| `070af925c0` | J4 | Cache each validator's VRF tree locally (#12007, Paul Harris) |
+
+A1–A7 are cherry-picks from `zilm/pq-dc-yolo`, each without its hunks to `docs/pqdc/` and its leanVM and `pqdc/crypto` files. That branch's leanVM commits are not taken.
+
+</details>
+
+<details>
+<summary>Phases</summary>
+
+| Phase | Entries | State |
+|---|---|---|
+| A. Crypto foundation | A1–A9 | done |
+| B. Milestone skeleton | B1–B5 | done |
+| C. Groundwork in shared types | C1–C5 | done |
+| D. Containers | D1–D9 | done |
+| E. State helpers and epoch processing | E1–E7 | done |
+| F. Block processing and switch-over | F1–F8 | done |
+| G. Fork choice | G1–G4 | done |
+| H. Attestations without aggregation | H1–H3 | done |
+| I. Block production | I1–I3 | done |
+| J. Keys and signing | J1–J5 | done |
+| K. Validator duties | K1–K4 | done |
+| L. Networking | L1–L5 | done |
+| M. One node, then two | M1–M6 | done |
+| U. Live upgrade from Heze | U1–U10 | U3 done (FOCIL removed); the rest not started |
+| O. Deferred | O1–O8 | O1 (ERC-8519 keystores) and O8 (telemetry) done; the rest not started |
+
+</details>

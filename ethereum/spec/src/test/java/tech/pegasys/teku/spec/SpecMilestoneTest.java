@@ -22,7 +22,9 @@ import static tech.pegasys.teku.spec.SpecMilestone.DENEB;
 import static tech.pegasys.teku.spec.SpecMilestone.ELECTRA;
 import static tech.pegasys.teku.spec.SpecMilestone.FULU;
 import static tech.pegasys.teku.spec.SpecMilestone.GLOAS;
+import static tech.pegasys.teku.spec.SpecMilestone.HEZE;
 import static tech.pegasys.teku.spec.SpecMilestone.PHASE0;
+import static tech.pegasys.teku.spec.SpecMilestone.PQ;
 
 import java.util.Collection;
 import java.util.List;
@@ -442,5 +444,24 @@ public class SpecMilestoneTest {
   @Test
   public void getForkEpoch_fuluNotScheduled() {
     assertThat(SpecMilestone.getForkEpoch(ELECTRA_SPEC_CONFIG, FULU)).contains(UInt64.MAX_VALUE);
+  }
+
+  @Test
+  void pqIsTheLastMilestone() {
+    assertThat(SpecMilestone.getHighestMilestone()).isEqualTo(PQ);
+    assertThat(PQ.getPreviousMilestone()).isEqualTo(HEZE);
+    assertThat(PQ.isGreaterThan(HEZE)).isTrue();
+    assertThat(SpecMilestone.getAllMilestonesFrom(HEZE)).containsExactly(HEZE, PQ);
+    assertThat(SpecMilestone.areMilestonesInOrder(GLOAS, HEZE, PQ)).isTrue();
+    assertThat(SpecMilestone.areMilestonesInOrder(PQ, HEZE)).isFalse();
+    assertThat(SpecMilestone.forName("pq")).isEqualTo(PQ);
+  }
+
+  @Test
+  void pqForkComesFromAPqConfig() {
+    final SpecConfig pqConfig =
+        SpecConfigLoader.loadConfig(Eth2Network.MINIMAL.configName()).specConfig();
+    assertThat(SpecMilestone.getForkVersion(pqConfig, PQ)).contains(pqConfig.getPqForkVersion());
+    assertThat(SpecMilestone.getForkEpoch(pqConfig, PQ)).contains(pqConfig.getPqForkEpoch());
   }
 }

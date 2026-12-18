@@ -18,6 +18,7 @@ import org.hyperledger.besu.plugin.services.MetricsSystem;
 import tech.pegasys.teku.infrastructure.async.AsyncRunner;
 import tech.pegasys.teku.infrastructure.async.SafeFuture;
 import tech.pegasys.teku.infrastructure.bytes.Bytes4;
+import tech.pegasys.teku.infrastructure.time.TimeProvider;
 import tech.pegasys.teku.networking.eth2.gossip.encoding.GossipEncoding;
 import tech.pegasys.teku.networking.eth2.gossip.topics.GossipTopicName;
 import tech.pegasys.teku.networking.eth2.gossip.topics.OperationProcessor;
@@ -26,6 +27,7 @@ import tech.pegasys.teku.networking.p2p.gossip.GossipNetwork;
 import tech.pegasys.teku.spec.Spec;
 import tech.pegasys.teku.spec.datastructures.blocks.SignedBeaconBlock;
 import tech.pegasys.teku.spec.datastructures.state.ForkInfo;
+import tech.pegasys.teku.statetransition.cl.measurement.ClMeasurement;
 import tech.pegasys.teku.statetransition.util.DebugDataDumper;
 import tech.pegasys.teku.storage.client.RecentChainData;
 
@@ -41,6 +43,7 @@ public class BlockGossipManager extends AbstractGossipManager<SignedBeaconBlock>
   public BlockGossipManager(
       final RecentChainData recentChainData,
       final Spec spec,
+      final TimeProvider timeProvider,
       final MetricsSystem metricsSystem,
       final AsyncRunner asyncRunner,
       final GossipNetwork gossipNetwork,
@@ -66,7 +69,7 @@ public class BlockGossipManager extends AbstractGossipManager<SignedBeaconBlock>
         spec.getNetworkingConfig(),
         GossipFailureLogger.createNonSuppressing(GossipTopicName.BEACON_BLOCK.toString()),
         debugDataDumper,
-        new FarFutureBlockFilter(spec, recentChainData, metricsSystem),
+        new FarFutureBlockFilter(spec, timeProvider, recentChainData, metricsSystem),
         new GossipInFlightLimiter(
             metricsSystem,
             GossipTopicName.BEACON_BLOCK.toString(),
@@ -75,6 +78,12 @@ public class BlockGossipManager extends AbstractGossipManager<SignedBeaconBlock>
   }
 
   public SafeFuture<Void> publishBlock(final SignedBeaconBlock message) {
+    if (ClMeasurement.isEnabled()) {
+      final ClMeasurement.Publication publication =
+          ClMeasurement.publication(
+              ClMeasurement.ObjectKind.BEACON_BLOCK, getTopicHandler().getTopic(), message);
+      return publishMessageMeasured(message, publication::invoked, publication::returned);
+    }
     return publishMessageWithFeedback(message);
   }
 

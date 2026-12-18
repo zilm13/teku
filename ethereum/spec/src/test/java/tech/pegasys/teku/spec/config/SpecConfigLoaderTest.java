@@ -137,6 +137,41 @@ public class SpecConfigLoaderTest {
         .hasSize(1);
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  public void shouldLoadAPqNetworksConfigWithOrWithoutFocilKeys(
+      final boolean withFocilKeys, @TempDir final Path tempDir) throws Exception {
+    // As eth-beacon-genesis writes a config for pq-orbit, which has no FOCIL; other configs
+    // still carry its keys, which Teku ignores since FOCIL was declined for Hegota
+    final String focilKeys =
+        """
+        INCLUSION_LIST_DUE_BPS: 6667
+        MAX_REQUEST_INCLUSION_LIST: 16
+        MIN_SLOTS_FOR_INCLUSION_LISTS_REQUESTS: 1
+        MAX_TRANSACTIONS_BYTES_PER_INCLUSION_LIST: 8192
+        EIP7805_FORK_VERSION: 0xe7805000
+        EIP7805_FORK_EPOCH: 18446744073709551615
+        """;
+    final Path configFile = tempDir.resolve("config.yaml");
+    try (final InputStream inputStream = getMainnetConfigAsStream()) {
+      Files.writeString(
+          configFile,
+          IOUtils.toString(inputStream, StandardCharsets.UTF_8)
+                  .lines()
+                  .map(line -> line.replaceFirst("^([A-Z]+_FORK_EPOCH): .*", "$1: 0"))
+                  // Not a built-in network, whose config would give missing values
+                  .map(line -> line.replaceFirst("^CONFIG_NAME: .*", "CONFIG_NAME: 'testnet'"))
+                  .collect(Collectors.joining("\n"))
+              + "\n"
+              + (withFocilKeys ? focilKeys : ""));
+    }
+
+    final SpecConfig config = SpecConfigLoader.loadConfigStrict(configFile.toString()).specConfig();
+
+    assertThat(config.toVersionPq()).isPresent();
+    assertThat(SpecConfigHeze.required(config).getHezeForkEpoch()).isEqualTo(UInt64.ZERO);
+  }
+
   /** Copies the bundled mainnet config, dropping the (single line) entry starting with the key. */
   private Path writeMainnetConfigWithout(final Path tempDir, final String key) throws IOException {
     final Path configFile = tempDir.resolve("config.yaml");

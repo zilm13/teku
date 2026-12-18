@@ -29,6 +29,7 @@ import tech.pegasys.teku.infrastructure.async.SafeFuture;
 import tech.pegasys.teku.infrastructure.collections.LimitedMap;
 import tech.pegasys.teku.infrastructure.collections.LimitedSet;
 import tech.pegasys.teku.infrastructure.subscribers.Subscribers;
+import tech.pegasys.teku.infrastructure.time.TimeProvider;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.Spec;
 import tech.pegasys.teku.spec.datastructures.blocks.SignedBeaconBlock;
@@ -44,6 +45,7 @@ import tech.pegasys.teku.spec.executionlayer.ExecutionLayerChannel;
 import tech.pegasys.teku.spec.logic.common.statetransition.results.ExecutionPayloadImportResult;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitionsGloas;
 import tech.pegasys.teku.statetransition.block.ReceivedBlockEventsChannel;
+import tech.pegasys.teku.statetransition.cl.measurement.ClMeasurement;
 import tech.pegasys.teku.statetransition.forkchoice.ForkChoice;
 import tech.pegasys.teku.statetransition.validation.ExecutionPayloadGossipValidator;
 import tech.pegasys.teku.statetransition.validation.InternalValidationResult;
@@ -77,6 +79,7 @@ public class DefaultExecutionPayloadManager
       Subscribers.create(true);
 
   private final Spec spec;
+  private final TimeProvider timeProvider;
   private final AsyncRunner asyncRunner;
   private final ExecutionPayloadGossipValidator executionPayloadGossipValidator;
   private final ForkChoice forkChoice;
@@ -90,6 +93,7 @@ public class DefaultExecutionPayloadManager
 
   public DefaultExecutionPayloadManager(
       final Spec spec,
+      final TimeProvider timeProvider,
       final AsyncRunner asyncRunner,
       final ExecutionPayloadGossipValidator executionPayloadGossipValidator,
       final ForkChoice forkChoice,
@@ -99,6 +103,7 @@ public class DefaultExecutionPayloadManager
       final Set<Bytes32> blockRootsWithInvalidExecutionPayload,
       final Function<SignedExecutionPayloadEnvelope, SafeFuture<Void>> executionPayloadPublisher) {
     this.spec = spec;
+    this.timeProvider = timeProvider;
     this.asyncRunner = asyncRunner;
     this.executionPayloadGossipValidator = executionPayloadGossipValidator;
     this.forkChoice = forkChoice;
@@ -138,8 +143,7 @@ public class DefaultExecutionPayloadManager
       final SignedExecutionPayloadEnvelope signedExecutionPayload,
       final Optional<UInt64> maybeArrivalTimestamp,
       final Optional<BroadcastValidationLevel> broadcastValidationLevel) {
-    final UInt64 arrivalTimestamp =
-        maybeArrivalTimestamp.orElseGet(() -> recentChainData.getStore().getTimeInMillis());
+    final UInt64 arrivalTimestamp = maybeArrivalTimestamp.orElseGet(timeProvider::getTimeInMillis);
     final SafeFuture<InternalValidationResult> validationResult =
         executionPayloadGossipValidator.validate(signedExecutionPayload, broadcastValidationLevel);
     validationResult.thenAccept(
@@ -164,7 +168,7 @@ public class DefaultExecutionPayloadManager
   public SafeFuture<ValidateAndImportResult> validateAndImportExecutionPayloadForBroadcast(
       final SignedExecutionPayloadEnvelope signedExecutionPayload,
       final Optional<BroadcastValidationLevel> broadcastValidationLevel) {
-    final UInt64 arrivalTimestamp = recentChainData.getStore().getTimeInMillis();
+    final UInt64 arrivalTimestamp = timeProvider.getTimeInMillis();
     // NOT_REQUIRED skips validation, so the envelope is not proven to be the committed payload
     final boolean payloadCommitmentVerified = !skipsValidation(broadcastValidationLevel);
     return executionPayloadGossipValidator
@@ -230,7 +234,7 @@ public class DefaultExecutionPayloadManager
       final boolean payloadCommitmentVerified) {
     // taken before anything else: verification and the data availability check which follow can
     // take long enough to put an on time payload past its deadline
-    final UInt64 arrivalTimestamp = recentChainData.getStore().getTimeInMillis();
+    final UInt64 arrivalTimestamp = timeProvider.getTimeInMillis();
     final Bytes32 beaconBlockRoot = signedExecutionPayload.getBeaconBlockRoot();
     executionPayloadImportsInProgress.merge(beaconBlockRoot, 1, Integer::sum);
     return asyncRunner
@@ -442,6 +446,7 @@ public class DefaultExecutionPayloadManager
       final InternalValidationResult result,
       final SignedExecutionPayloadEnvelope executionPayload) {
     if (result.isAccept()) {
+      ClMeasurement.republishing(executionPayload);
       return executionPayloadPublisher.apply(executionPayload);
     }
     return SafeFuture.COMPLETE;

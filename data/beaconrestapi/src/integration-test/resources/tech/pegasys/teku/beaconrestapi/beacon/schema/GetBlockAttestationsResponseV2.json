@@ -11,11 +11,16 @@
     },
     "version" : {
       "type" : "string",
-      "enum" : [ "phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas", "heze" ]
+      "enum" : [ "phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas", "heze", "pq" ]
     },
     "data" : {
       "type" : "object",
       "oneOf" : [ {
+        "type" : "array",
+        "items" : {
+          "$ref" : "#/components/schemas/AttestationPq"
+        }
+      }, {
         "type" : "array",
         "items" : {
           "$ref" : "#/components/schemas/AttestationElectra"

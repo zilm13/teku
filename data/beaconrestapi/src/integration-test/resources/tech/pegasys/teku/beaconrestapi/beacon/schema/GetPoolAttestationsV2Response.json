@@ -5,7 +5,7 @@
   "properties" : {
     "version" : {
       "type" : "string",
-      "enum" : [ "phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas", "heze" ]
+      "enum" : [ "phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas", "heze", "pq" ]
     },
     "data" : {
       "type" : "array",
@@ -18,6 +18,8 @@
           "$ref" : "#/components/schemas/AttestationElectra"
         }, {
           "$ref" : "#/components/schemas/AttestationGloas"
+        }, {
+          "$ref" : "#/components/schemas/AttestationPq"
         } ]
       }
     }

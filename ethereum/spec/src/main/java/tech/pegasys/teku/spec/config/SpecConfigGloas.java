@@ -59,9 +59,9 @@ public interface SpecConfigGloas extends SpecConfigFulu, NetworkingSpecConfigGlo
   int getMaxBuildersPerWithdrawalsSweep();
 
   // EIP-8061: Increase exit and consolidation churn
-  int getChurnLimitQuotientGloas();
+  UInt64 getChurnLimitQuotientGloas();
 
-  int getConsolidationChurnLimitQuotient();
+  UInt64 getConsolidationChurnLimitQuotient();
 
   UInt64 getMaxPerEpochActivationChurnLimitGloas();
 

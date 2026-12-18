@@ -136,9 +136,11 @@ import tech.pegasys.teku.spec.logic.versions.fulu.helpers.MiscHelpersFulu;
 import tech.pegasys.teku.spec.logic.versions.fulu.util.ForkChoiceUtilFulu;
 import tech.pegasys.teku.spec.logic.versions.gloas.helpers.MiscHelpersGloas;
 import tech.pegasys.teku.spec.logic.versions.gloas.util.ForkChoiceUtilGloas;
+import tech.pegasys.teku.spec.logic.versions.pq.helpers.BeaconStateAccessorsPq;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitions;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitionsGloas;
 import tech.pegasys.teku.spec.schemas.registry.SchemaRegistryBuilder;
+import tech.pegasys.teku.xmss.XmssPublicKey;
 
 public class Spec {
   private static final Logger LOG = LogManager.getLogger();
@@ -1311,6 +1313,16 @@ public class Spec {
     return atState(state).getValidatorsUtil().getValidatorIndex(state, publicKey);
   }
 
+  /** The index of the validator with XMSS key {@code publicKey}; empty before PQ. */
+  public Optional<Integer> getValidatorIndexByXmssKey(
+      final BeaconState state, final XmssPublicKey publicKey) {
+    if (state.toVersionPq().isEmpty()) {
+      return Optional.empty();
+    }
+    return BeaconStateAccessorsPq.required(atState(state).beaconStateAccessors())
+        .getValidatorIndex(state, publicKey);
+  }
+
   public Optional<CommitteeAssignment> getCommitteeAssignment(
       final BeaconState state, final UInt64 epoch, final int validatorIndex) {
     return atEpoch(epoch).getValidatorsUtil().getCommitteeAssignment(state, epoch, validatorIndex);
@@ -1620,7 +1632,7 @@ public class Spec {
       case PHASE0, ALTAIR, BELLATRIX, CAPELLA -> Optional.empty();
       case DENEB, ELECTRA ->
           Optional.of(SpecConfigDeneb.required(specVersion.getConfig()).getMaxBlobsPerBlock());
-      case FULU, GLOAS, HEZE -> {
+      case FULU, GLOAS, HEZE, PQ -> {
         final UInt64 epoch = specVersion.miscHelpers().computeEpochAtSlot(slot);
         yield Optional.of(
             MiscHelpersFulu.required(specVersion.miscHelpers())

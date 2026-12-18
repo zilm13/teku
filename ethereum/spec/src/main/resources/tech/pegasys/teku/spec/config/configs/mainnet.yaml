@@ -61,6 +61,9 @@ GLOAS_FORK_EPOCH: 18446744073709551615
 # Heze
 HEZE_FORK_VERSION: 0x08000000
 HEZE_FORK_EPOCH: 18446744073709551615
+# PQ
+PQ_FORK_VERSION: 0xef000000
+PQ_FORK_EPOCH: 18446744073709551615
 
 # Time parameters
 # ---------------------------------------------------------------
@@ -110,9 +113,13 @@ CONSOLIDATION_CHURN_LIMIT_QUOTIENT: 65536
 # 2**8 * 10**9 (= 256,000,000,000) Gwei
 MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS: 256000000000
 
-# Heze
-# 6667 basis points, ~67% of SLOT_DURATION_MS
-INCLUSION_LIST_DUE_BPS: 6667
+# PQ
+# 2**14 (= 16,384) epochs
+UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY: 16384
+# 7 * 2**10 (= 7,168) validators in the core
+CORE_SIZE: 7168
+# 2**10 (= 1,024) validators in the orbit
+ORBIT_SIZE: 1024
 
 # Validator cycle
 # ---------------------------------------------------------------
@@ -214,12 +221,11 @@ MAX_REQUEST_PAYLOADS: 128
 # 2**12 (= 4,096) gas
 MIN_TRANSACTION_GAS: 4096
 
-# Heze
-# 2**4 (= 16) inclusion lists
-MAX_REQUEST_INCLUSION_LIST: 16
-# 2**13 (= 8,192) bytes
-MAX_TRANSACTIONS_BYTES_PER_INCLUSION_LIST: 8192
-
+# PQ
+# 1 subnet
+ATTESTATION_SUBNET_COUNT_PQ: 1
+# 1 subnet
+SUBNETS_PER_NODE_PQ: 1
 
 # Scheduling
 # ---------------------------------------------------------------

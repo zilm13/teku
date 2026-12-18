@@ -45,6 +45,8 @@ import tech.pegasys.teku.networking.eth2.gossip.forks.versions.GossipForkSubscri
 import tech.pegasys.teku.networking.eth2.gossip.forks.versions.GossipForkSubscriptionsGloas;
 import tech.pegasys.teku.networking.eth2.gossip.forks.versions.GossipForkSubscriptionsGloasBpo;
 import tech.pegasys.teku.networking.eth2.gossip.forks.versions.GossipForkSubscriptionsPhase0;
+import tech.pegasys.teku.networking.eth2.gossip.forks.versions.GossipForkSubscriptionsPq;
+import tech.pegasys.teku.networking.eth2.gossip.forks.versions.GossipForkSubscriptionsPqBpo;
 import tech.pegasys.teku.networking.eth2.gossip.subnets.AttestationSubnetTopicProvider;
 import tech.pegasys.teku.networking.eth2.gossip.subnets.DataColumnSidecarSubnetTopicProvider;
 import tech.pegasys.teku.networking.eth2.gossip.subnets.NodeIdToDataColumnSidecarSubnetsCalculator;
@@ -294,6 +296,7 @@ public class Eth2P2PNetworkBuilder {
           new GossipForkSubscriptionsPhase0(
               forkAndSpecMilestone.getFork(),
               spec,
+              timeProvider,
               asyncRunner,
               metricsSystem,
               network,
@@ -310,6 +313,7 @@ public class Eth2P2PNetworkBuilder {
           new GossipForkSubscriptionsAltair(
               forkAndSpecMilestone.getFork(),
               spec,
+              timeProvider,
               asyncRunner,
               metricsSystem,
               network,
@@ -330,6 +334,7 @@ public class Eth2P2PNetworkBuilder {
           new GossipForkSubscriptionsBellatrix(
               forkAndSpecMilestone.getFork(),
               spec,
+              timeProvider,
               asyncRunner,
               metricsSystem,
               network,
@@ -350,6 +355,7 @@ public class Eth2P2PNetworkBuilder {
           new GossipForkSubscriptionsCapella(
               forkAndSpecMilestone.getFork(),
               spec,
+              timeProvider,
               asyncRunner,
               metricsSystem,
               network,
@@ -371,6 +377,7 @@ public class Eth2P2PNetworkBuilder {
           new GossipForkSubscriptionsDeneb(
               forkAndSpecMilestone.getFork(),
               spec,
+              timeProvider,
               asyncRunner,
               metricsSystem,
               network,
@@ -393,6 +400,7 @@ public class Eth2P2PNetworkBuilder {
           new GossipForkSubscriptionsElectra(
               forkAndSpecMilestone.getFork(),
               spec,
+              timeProvider,
               asyncRunner,
               metricsSystem,
               network,
@@ -417,6 +425,7 @@ public class Eth2P2PNetworkBuilder {
           new GossipForkSubscriptionsFulu(
               forkAndSpecMilestone.getFork(),
               spec,
+              timeProvider,
               asyncRunner,
               metricsSystem,
               network,
@@ -444,6 +453,7 @@ public class Eth2P2PNetworkBuilder {
           new GossipForkSubscriptionsGloas(
               forkAndSpecMilestone.getFork(),
               spec,
+              timeProvider,
               asyncRunner,
               metricsSystem,
               network,
@@ -471,6 +481,30 @@ public class Eth2P2PNetworkBuilder {
               executionProofOperationProcessor,
               config.isExecutionProofTopicEnabled(),
               isSuperNodeSupplier);
+      case PQ ->
+          new GossipForkSubscriptionsPq(
+              forkAndSpecMilestone.getFork(),
+              spec,
+              timeProvider,
+              asyncRunner,
+              metricsSystem,
+              network,
+              combinedChainDataClient.getRecentChainData(),
+              gossipEncoding,
+              gossipedBlockProcessor,
+              gossipedAttestationConsumer,
+              gossipedAttesterSlashingConsumer,
+              gossipedProposerSlashingConsumer,
+              dataColumnSidecarOperationProcessor,
+              executionPayloadProcessor,
+              payloadAttestationMessageProcessor,
+              executionPayloadBidProcessor,
+              proposerPreferencesProcessor,
+              debugDataDumper,
+              dasGossipLogger,
+              executionProofOperationProcessor,
+              config.isExecutionProofTopicEnabled(),
+              isSuperNodeSupplier);
     };
   }
 
@@ -484,6 +518,7 @@ public class Eth2P2PNetworkBuilder {
           new GossipForkSubscriptionsFuluBpo(
               forkAndSpecMilestone.getFork(),
               spec,
+              timeProvider,
               asyncRunner,
               metricsSystem,
               network,
@@ -512,6 +547,7 @@ public class Eth2P2PNetworkBuilder {
           new GossipForkSubscriptionsGloasBpo(
               forkAndSpecMilestone.getFork(),
               spec,
+              timeProvider,
               asyncRunner,
               metricsSystem,
               network,
@@ -529,6 +565,31 @@ public class Eth2P2PNetworkBuilder {
               lightClientFinalityUpdateProcessor,
               lightClientOptimisticUpdateProcessor,
               gossipedSignedBlsToExecutionChangeProcessor,
+              dataColumnSidecarOperationProcessor,
+              executionPayloadProcessor,
+              payloadAttestationMessageProcessor,
+              executionPayloadBidProcessor,
+              proposerPreferencesProcessor,
+              executionProofOperationProcessor,
+              debugDataDumper,
+              dasGossipLogger,
+              bpo,
+              config.isExecutionProofTopicEnabled(),
+              isSuperNodeSupplier);
+      case PQ ->
+          new GossipForkSubscriptionsPqBpo(
+              forkAndSpecMilestone.getFork(),
+              spec,
+              timeProvider,
+              asyncRunner,
+              metricsSystem,
+              network,
+              combinedChainDataClient.getRecentChainData(),
+              gossipEncoding,
+              gossipedBlockProcessor,
+              gossipedAttestationConsumer,
+              gossipedAttesterSlashingConsumer,
+              gossipedProposerSlashingConsumer,
               dataColumnSidecarOperationProcessor,
               executionPayloadProcessor,
               payloadAttestationMessageProcessor,

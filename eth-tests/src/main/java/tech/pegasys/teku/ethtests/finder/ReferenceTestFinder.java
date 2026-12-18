@@ -35,7 +35,8 @@ public class ReferenceTestFinder {
           TestFork.DENEB,
           TestFork.ELECTRA,
           TestFork.FULU,
-          TestFork.GLOAS);
+          TestFork.GLOAS,
+          TestFork.PQ);
 
   /** Finds every reference test in the location configured by system properties. */
   @MustBeClosed
@@ -83,6 +84,7 @@ public class ReferenceTestFinder {
               }
               return Stream.of(
                       new BlsTestFinder(),
+                      new XmssTestFinder(),
                       new KzgTestFinder(),
                       new SszTestFinder("ssz_generic"),
                       new SszTestFinder("ssz_static"),

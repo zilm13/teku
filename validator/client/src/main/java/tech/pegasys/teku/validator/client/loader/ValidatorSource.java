@@ -16,8 +16,10 @@ package tech.pegasys.teku.validator.client.loader;
 import java.net.URL;
 import java.util.List;
 import java.util.Optional;
+import org.apache.tuweni.bytes.Bytes;
 import tech.pegasys.teku.bls.BLSPublicKey;
 import tech.pegasys.teku.bls.keystore.model.KeyStoreData;
+import tech.pegasys.teku.bls.keystore.pq.PqValidatorSeeds;
 import tech.pegasys.teku.spec.signatures.Signer;
 import tech.pegasys.teku.validator.client.restapi.apis.schema.DeleteKeyResult;
 
@@ -39,5 +41,32 @@ public interface ValidatorSource {
     Signer createSigner();
 
     boolean isReadOnly();
+
+    /**
+     * The PQ seeds derived from the validator's BLS secret key ({@link
+     * PqValidatorSeeds#deriveFromBlsSecretKey}), once {@link #createSigner()} has loaded it. Empty
+     * for a validator whose BLS key is held elsewhere, such as by an external signer.
+     */
+    default Optional<PqValidatorSeeds> getPqSeeds() {
+      return Optional.empty();
+    }
+
+    /**
+     * The XMSS public key the validator's keystore names, which the key built from {@link
+     * #getPqSeeds()} must be. Present for a validator loaded from an ERC-8519 keystore, which has
+     * no BLS key.
+     */
+    default Optional<Bytes> getXmssPublicKey() {
+      return Optional.empty();
+    }
+
+    /**
+     * The ERC-8517 account of the validator's keys, which locates its key in the network's
+     * published key caches. Present for a validator loaded from an ERC-8519 keystore with a
+     * validator account path.
+     */
+    default Optional<Long> getPqAccount() {
+      return Optional.empty();
+    }
   }
 }

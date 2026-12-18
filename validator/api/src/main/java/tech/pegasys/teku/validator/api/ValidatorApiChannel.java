@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 import tech.pegasys.teku.api.migrated.ValidatorLivenessAtEpoch;
 import tech.pegasys.teku.bls.BLSPublicKey;
@@ -58,8 +59,16 @@ import tech.pegasys.teku.spec.datastructures.operations.versions.altair.SyncComm
 import tech.pegasys.teku.spec.datastructures.validator.BeaconPreparableProposer;
 import tech.pegasys.teku.spec.datastructures.validator.BroadcastValidationLevel;
 import tech.pegasys.teku.spec.datastructures.validator.SubnetSubscription;
+import tech.pegasys.teku.xmss.XmssPublicKey;
 
 public interface ValidatorApiChannel extends BuilderApiChannel, ChannelInterface {
+
+  /**
+   * PQ: the key a duty names for a validator of a PQ state. Such a state holds no BLS keys, so the
+   * duty names this key, all zero bytes, and the validator client finds the validator by its index.
+   */
+  BLSPublicKey PQ_DUTY_PUBLIC_KEY = BLSPublicKey.empty();
+
   ValidatorApiChannel NOOP =
       new ValidatorApiChannel() {
         @Override
@@ -289,8 +298,30 @@ public interface ValidatorApiChannel extends BuilderApiChannel, ChannelInterface
   SafeFuture<Optional<Map<BLSPublicKey, Integer>>> getValidatorIndices(
       Collection<BLSPublicKey> publicKeys);
 
+  /**
+   * PQ: the indices of validators by their XMSS keys, since a PQ registry holds no BLS keys. Only
+   * the in-process beacon node answers; others find none.
+   *
+   * @return as for {@link #getValidatorIndices(Collection)}
+   */
+  default SafeFuture<Optional<Map<XmssPublicKey, Integer>>> getValidatorIndicesByXmssKey(
+      final Collection<XmssPublicKey> publicKeys) {
+    return SafeFuture.completedFuture(Optional.of(Map.of()));
+  }
+
   SafeFuture<Optional<Map<BLSPublicKey, StateValidatorData>>> getValidatorStatuses(
       Collection<BLSPublicKey> validatorIdentifiers);
+
+  /**
+   * PQ: the statuses of validators by their XMSS keys, since a PQ registry holds no BLS keys. Only
+   * the in-process beacon node answers; others find none.
+   *
+   * @return as for {@link #getValidatorStatuses(Collection)}
+   */
+  default SafeFuture<Optional<Map<XmssPublicKey, StateValidatorData>>>
+      getValidatorStatusesByXmssKey(final Collection<XmssPublicKey> publicKeys) {
+    return SafeFuture.completedFuture(Optional.of(Map.of()));
+  }
 
   SafeFuture<Optional<AttesterDuties>> getAttestationDuties(
       UInt64 epoch, IntCollection validatorIndices);
@@ -325,6 +356,21 @@ public interface ValidatorApiChannel extends BuilderApiChannel, ChannelInterface
       Optional<Bytes32> graffiti,
       boolean includePayload,
       Optional<BuilderConfig> builderConfig);
+
+  /**
+   * PQ: creates a block whose RANDAO reveal is the proposer's VRF proof for the slot ({@code
+   * compute_vrf_proof}): the slot's VRF secret, then its sibling at each level of the VRF tree.
+   * Only the in-process beacon node produces PQ blocks.
+   */
+  default SafeFuture<Optional<BlockContainerAndMetaData>> createUnsignedPqBlock(
+      final UInt64 slot,
+      final List<Bytes> vrfProof,
+      final Optional<Bytes32> graffiti,
+      final boolean includePayload,
+      final Optional<BuilderConfig> builderConfig) {
+    return SafeFuture.failedFuture(
+        new UnsupportedOperationException("Only an in-process beacon node produces PQ blocks"));
+  }
 
   SafeFuture<Optional<AttestationData>> createAttestationData(UInt64 slot, int committeeIndex);
 

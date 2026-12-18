@@ -31,6 +31,7 @@ import tech.pegasys.teku.infrastructure.metrics.Validator.DutyType;
 import tech.pegasys.teku.infrastructure.metrics.Validator.ValidatorDutyMetricsSteps;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.Spec;
+import tech.pegasys.teku.spec.SpecMilestone;
 import tech.pegasys.teku.spec.datastructures.blocks.BlockContainer;
 import tech.pegasys.teku.spec.datastructures.blocks.SignedBlockContainer;
 import tech.pegasys.teku.spec.datastructures.blocks.blockbody.BeaconBlockBody;
@@ -41,6 +42,8 @@ import tech.pegasys.teku.spec.datastructures.execution.ExecutionPayloadSummary;
 import tech.pegasys.teku.spec.datastructures.metadata.BlockContainerAndMetaData;
 import tech.pegasys.teku.spec.datastructures.state.ForkInfo;
 import tech.pegasys.teku.spec.datastructures.validator.BroadcastValidationLevel;
+import tech.pegasys.teku.statetransition.cl.measurement.OrbitMeasurement;
+import tech.pegasys.teku.statetransition.cl.measurement.OrbitMeasurement.DutyRun;
 import tech.pegasys.teku.validator.api.ValidatorApiChannel;
 import tech.pegasys.teku.validator.client.BuilderConfigProvider;
 import tech.pegasys.teku.validator.client.ForkProvider;
@@ -91,23 +94,20 @@ public class BlockProductionDuty implements Duty {
   @Override
   public SafeFuture<DutyResult> performDuty() {
     LOG.trace("Creating block for validator {} at slot {}", validator.getPublicKey(), slot);
+    final DutyRun run = OrbitMeasurement.dutyStarted(slot, validator.getPublicKey());
     return forkProvider
         .getForkInfo(slot)
-        .thenCompose(this::produceBlock)
+        .thenCompose(forkInfo -> produceBlock(forkInfo, run))
+        .whenException(__ -> run.failed())
         .exceptionally(this::handleBlockProductionError);
   }
 
-  private SafeFuture<DutyResult> produceBlock(final ForkInfo forkInfo) {
-    return createRandaoReveal(forkInfo)
-        // create unsigned block
-        .thenComposeCombined(
-            createBuilderConfig(validator, slot),
-            (randaoReveal, builderConfig) ->
-                validatorDutyMetrics.record(
-                    () -> createUnsignedBlock(randaoReveal, builderConfig),
-                    this,
-                    ValidatorDutyMetricsSteps.CREATE))
+  private SafeFuture<DutyResult> produceBlock(final ForkInfo forkInfo, final DutyRun run) {
+    return createUnsignedBlock(forkInfo, run)
         .thenCompose(this::validateBlock)
+        .thenPeek(
+            blockContainerAndMetaData ->
+                run.constructed(blockContainerAndMetaData.blockContainer().getBlock()))
         .thenCompose(
             blockContainerAndMetaData ->
                 // sign block
@@ -126,7 +126,8 @@ public class BlockProductionDuty implements Duty {
                                     sendBlock(
                                         signedBlockContainer,
                                         blockContainerAndMetaData.builderUrl(),
-                                        forkInfo),
+                                        forkInfo,
+                                        run),
                                 this,
                                 ValidatorDutyMetricsSteps.SEND)));
   }
@@ -138,6 +139,48 @@ public class BlockProductionDuty implements Duty {
         slot,
         error);
     return DutyResult.forError(validator.getPublicKey(), error);
+  }
+
+  private SafeFuture<Optional<BlockContainerAndMetaData>> createUnsignedBlock(
+      final ForkInfo forkInfo, final DutyRun run) {
+    run.signingRandaoReveal();
+    if (spec.atSlot(slot).getMilestone().isGreaterThanOrEqualTo(SpecMilestone.PQ)) {
+      return createUnsignedPqBlock(run);
+    }
+    return createRandaoReveal(forkInfo)
+        .thenPeek(__ -> run.constructing())
+        .thenComposeCombined(
+            createBuilderConfig(validator, slot),
+            (randaoReveal, builderConfig) ->
+                validatorDutyMetrics.record(
+                    () -> createUnsignedBlock(randaoReveal, builderConfig),
+                    this,
+                    ValidatorDutyMetricsSteps.CREATE));
+  }
+
+  /** PQ validator.md: the RANDAO reveal is the proposer's VRF proof for the slot. */
+  private SafeFuture<Optional<BlockContainerAndMetaData>> createUnsignedPqBlock(final DutyRun run) {
+    return SafeFuture.of(
+            () ->
+                validator
+                    .getPqKeys()
+                    .orElseThrow(
+                        () ->
+                            new IllegalStateException(
+                                "Validator "
+                                    + validator.getPublicKey()
+                                    + " has no PQ keys to propose with"))
+                    .computeVrfProof(slot))
+        .thenPeek(__ -> run.constructing())
+        .thenComposeCombined(
+            createBuilderConfig(validator, slot),
+            (vrfProof, builderConfig) ->
+                validatorDutyMetrics.record(
+                    () ->
+                        validatorApiChannel.createUnsignedPqBlock(
+                            slot, vrfProof, validator.getGraffiti(), false, builderConfig),
+                    this,
+                    ValidatorDutyMetricsSteps.CREATE));
   }
 
   private SafeFuture<BLSSignature> createRandaoReveal(final ForkInfo forkInfo) {
@@ -194,12 +237,16 @@ public class BlockProductionDuty implements Duty {
   private SafeFuture<DutyResult> sendBlock(
       final SignedBlockContainer signedBlockContainer,
       final Optional<String> builderUrl,
-      final ForkInfo forkInfo) {
+      final ForkInfo forkInfo,
+      final DutyRun run) {
+    // signing computed the block's root
+    run.publishing(signedBlockContainer.getRoot());
     return validatorApiChannel
         .sendSignedBlock(signedBlockContainer, BroadcastValidationLevel.GOSSIP, builderUrl)
         .thenApply(
             result -> {
               if (result.isPublished()) {
+                run.published(signedBlockContainer.getSignedBlock());
                 final BeaconBlockBody blockBody =
                     signedBlockContainer.getSignedBlock().getMessage().getBody();
                 blockBody
@@ -211,6 +258,7 @@ public class BlockProductionDuty implements Duty {
                 return DutyResult.success(
                     signedBlockContainer.getRoot(), getBlockSummary(blockBody));
               }
+              run.failed();
               return DutyResult.forError(
                   validator.getPublicKey(),
                   new IllegalArgumentException(

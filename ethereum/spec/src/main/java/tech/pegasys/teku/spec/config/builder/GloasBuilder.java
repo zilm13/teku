@@ -55,8 +55,8 @@ public class GloasBuilder extends BaseForkBuilder
   private Integer maxBuildersPerWithdrawalsSweep;
 
   // EIP-8061: Increase exit and consolidation churn
-  private Integer churnLimitQuotientGloas;
-  private Integer consolidationChurnLimitQuotient;
+  private UInt64 churnLimitQuotientGloas;
+  private UInt64 consolidationChurnLimitQuotient;
   private UInt64 maxPerEpochActivationChurnLimitGloas;
 
   // EIP-8261: Gas limit schedule
@@ -194,14 +194,14 @@ public class GloasBuilder extends BaseForkBuilder
     return this;
   }
 
-  public GloasBuilder churnLimitQuotientGloas(final Integer churnLimitQuotientGloas) {
+  public GloasBuilder churnLimitQuotientGloas(final UInt64 churnLimitQuotientGloas) {
     checkNotNull(churnLimitQuotientGloas);
     this.churnLimitQuotientGloas = churnLimitQuotientGloas;
     return this;
   }
 
   public GloasBuilder consolidationChurnLimitQuotient(
-      final Integer consolidationChurnLimitQuotient) {
+      final UInt64 consolidationChurnLimitQuotient) {
     checkNotNull(consolidationChurnLimitQuotient);
     this.consolidationChurnLimitQuotient = consolidationChurnLimitQuotient;
     return this;

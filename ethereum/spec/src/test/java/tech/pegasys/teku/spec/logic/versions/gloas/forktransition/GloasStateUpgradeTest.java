@@ -53,9 +53,9 @@ import tech.pegasys.teku.spec.TestSpecFactory;
 import tech.pegasys.teku.spec.config.SpecConfigGloas;
 import tech.pegasys.teku.spec.constants.WithdrawalPrefixes;
 import tech.pegasys.teku.spec.datastructures.state.Validator;
+import tech.pegasys.teku.spec.datastructures.state.ValidatorPhase0;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconStateCache;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.MutableBeaconState;
-import tech.pegasys.teku.spec.datastructures.state.beaconstate.common.ValidatorIndexCache;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.altair.MutableBeaconStateAltair;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.capella.MutableBeaconStateCapella;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.electra.MutableBeaconStateElectra;
@@ -63,6 +63,7 @@ import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.fulu.Bea
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.gloas.BeaconStateGloas;
 import tech.pegasys.teku.spec.datastructures.state.versions.electra.PendingDeposit;
 import tech.pegasys.teku.spec.datastructures.state.versions.gloas.Builder;
+import tech.pegasys.teku.spec.datastructures.state.versions.gloas.BuilderGloas;
 import tech.pegasys.teku.spec.datastructures.type.SszPublicKey;
 import tech.pegasys.teku.spec.datastructures.type.SszSignature;
 import tech.pegasys.teku.spec.logic.versions.gloas.helpers.BeaconStateAccessorsGloas;
@@ -85,24 +86,67 @@ class GloasStateUpgradeTest {
   private final DataStructureUtil dataStructureUtil = new DataStructureUtil(spec);
 
   @Test
-  void shouldCarryValidatorIndexCacheAcrossUpgrade() {
-    final BeaconStateFulu preState =
-        BeaconStateFulu.required(
-            dataStructureUtil
-                .stateBuilder(SpecMilestone.FULU, 64, 0)
-                .setSlotToStartOfEpoch(GLOAS_EPOCH)
-                .build()
-                .updated(this::activateAllValidators));
-    final ValidatorIndexCache preStateValidatorIndexCache =
-        BeaconStateCache.getTransitionCaches(preState).getValidatorIndexCache();
-    preStateValidatorIndexCache.getValidatorIndex(
-        preState, preState.getValidators().get(0).getPublicKey());
+  void shouldCarryTransitionCachesAcrossUpgrade() {
+    final BeaconStateFulu preState = createPreState();
+    spec.getActiveValidatorIndices(preState, GLOAS_EPOCH);
 
     final GloasStateUpgrade stateUpgrade = createStateUpgrade();
     final BeaconStateGloas postState = BeaconStateGloas.required(stateUpgrade.upgrade(preState));
 
-    assertThat(BeaconStateCache.getTransitionCaches(postState).getValidatorIndexCache())
-        .isSameAs(preStateValidatorIndexCache);
+    assertThat(
+            BeaconStateCache.getTransitionCaches(postState)
+                .getActiveValidators()
+                .getCached(GLOAS_EPOCH))
+        .isPresent();
+  }
+
+  @Test
+  void shouldNotResolveValidatorsOfSiblingPreForkBranchAfterUpgrade() {
+    final BLSPublicKey pubkeyA = NEW_KEY_PAIR_A.getPublicKey();
+    final BLSPublicKey pubkeyB = NEW_KEY_PAIR_B.getPublicKey();
+    final BeaconStateFulu canonicalPreFork =
+        createPreStateWithPendingDeposits(
+            List.of(
+                signedPendingDeposit(NEW_KEY_PAIR_A, randomBuilderWithdrawalCredentials()),
+                signedPendingDeposit(
+                    NEW_KEY_PAIR_B, dataStructureUtil.randomEth1WithdrawalCredentials())));
+    final int nextValidatorIndex = canonicalPreFork.getValidators().size();
+
+    // On a sibling branch the pre-fork churn reached both deposits, so A became a plain validator
+    // (Fulu does not check the builder prefix), followed by B
+    final BeaconStateFulu siblingPreFork =
+        BeaconStateFulu.required(
+            canonicalPreFork.updated(
+                spec.forMilestone(SpecMilestone.FULU).getEpochProcessor()::processPendingDeposits));
+    assertThat(siblingPreFork.getValidators().get(nextValidatorIndex).getPublicKey())
+        .isEqualTo(pubkeyA);
+    assertThat(siblingPreFork.getValidators().get(nextValidatorIndex + 1).getPublicKey())
+        .isEqualTo(pubkeyB);
+    // Lookups on the sibling branch fill the validator caches it shares with the canonical branch
+    assertThat(spec.getValidatorIndex(siblingPreFork, pubkeyA)).contains(nextValidatorIndex);
+    assertThat(spec.getValidatorIndex(siblingPreFork, pubkeyB)).contains(nextValidatorIndex + 1);
+    assertThat(spec.getValidatorPubKey(siblingPreFork, UInt64.valueOf(nextValidatorIndex)))
+        .contains(pubkeyA);
+
+    // On the canonical branch A is still queued at the fork, so it is onboarded as a builder
+    final BeaconStateGloas canonical =
+        BeaconStateGloas.required(createStateUpgrade().upgrade(canonicalPreFork));
+    assertThat(canonical.getBuilders().asList())
+        .extracting(Builder::getPublicKey)
+        .contains(pubkeyA);
+    // and B takes the index A has on the sibling branch
+    final BeaconStateGloas canonicalWithB =
+        BeaconStateGloas.required(
+            canonical.updated(
+                spec.forMilestone(SpecMilestone.GLOAS).getEpochProcessor()
+                    ::processPendingDeposits));
+    assertThat(canonicalWithB.getValidators().get(nextValidatorIndex).getPublicKey())
+        .isEqualTo(pubkeyB);
+
+    assertThat(spec.getValidatorIndex(canonicalWithB, pubkeyA)).isEmpty();
+    assertThat(spec.getValidatorIndex(canonicalWithB, pubkeyB)).contains(nextValidatorIndex);
+    assertThat(spec.getValidatorPubKey(canonicalWithB, UInt64.valueOf(nextValidatorIndex)))
+        .contains(pubkeyB);
   }
 
   @Test
@@ -349,7 +393,7 @@ class GloasStateUpgradeTest {
                             .update(
                                 0,
                                 validator ->
-                                    new Validator(
+                                    new ValidatorPhase0(
                                         EXISTING_VALIDATOR_KEY_PAIR.getPublicKey(),
                                         validator.getWithdrawalCredentials(),
                                         validator.getEffectiveBalance(),
@@ -469,7 +513,7 @@ class GloasStateUpgradeTest {
         continue;
       }
       builders.add(
-          new Builder(
+          new BuilderGloas(
               pubkey,
               PAYLOAD_BUILDER_VERSION,
               Eth1Address.fromBytes(deposit.getWithdrawalCredentials().slice(12)),

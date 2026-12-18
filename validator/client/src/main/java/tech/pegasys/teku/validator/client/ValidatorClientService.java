@@ -17,6 +17,7 @@ import static tech.pegasys.teku.infrastructure.exceptions.ExitConstants.FATAL_EX
 import static tech.pegasys.teku.infrastructure.logging.StatusLogger.STATUS_LOG;
 import static tech.pegasys.teku.infrastructure.logging.ValidatorLogger.VALIDATOR_LOGGER;
 
+import com.google.common.annotations.VisibleForTesting;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -52,6 +53,7 @@ import tech.pegasys.teku.spec.SpecMilestone;
 import tech.pegasys.teku.spec.signatures.LocalSlashingProtector;
 import tech.pegasys.teku.spec.signatures.LocalSlashingProtectorConcurrentAccess;
 import tech.pegasys.teku.spec.signatures.SlashingProtector;
+import tech.pegasys.teku.spec.signatures.xmss.LocalXmssLeafCounters;
 import tech.pegasys.teku.validator.api.GraffitiManager;
 import tech.pegasys.teku.validator.api.ValidatorApiChannel;
 import tech.pegasys.teku.validator.api.ValidatorConfig;
@@ -73,6 +75,7 @@ import tech.pegasys.teku.validator.client.duties.synccommittee.ChainHeadTracker;
 import tech.pegasys.teku.validator.client.duties.synccommittee.SyncCommitteeScheduledDuties;
 import tech.pegasys.teku.validator.client.loader.HttpClientExternalSignerFactory;
 import tech.pegasys.teku.validator.client.loader.OwnedValidators;
+import tech.pegasys.teku.validator.client.loader.PqKeyFactory;
 import tech.pegasys.teku.validator.client.loader.PublicKeyLoader;
 import tech.pegasys.teku.validator.client.loader.SlashingProtectionLogger;
 import tech.pegasys.teku.validator.client.loader.ValidatorLoader;
@@ -159,6 +162,7 @@ public class ValidatorClientService extends Service {
         services.createAsyncRunnerWithMaxQueueSize(
             "validator", validatorConfig.getExecutorMaxQueueSize());
 
+    checkInProcessBeaconNodeOnPq(config.getSpec(), validatorConfig);
     final BeaconNodeApi beaconNodeApi = createBeaconNodeApi(services, config, asyncRunner);
 
     final ValidatorApiChannel validatorApiChannel = beaconNodeApi.getValidatorApi();
@@ -434,6 +438,22 @@ public class ValidatorClientService extends Service {
             slashingProtector, config.getSpec(), asyncRunner, VALIDATOR_LOGGER);
     final Supplier<HttpClient> externalSignerHttpClientFactory =
         HttpClientExternalSignerFactory.create(config.getValidatorConfig());
+    // On a network with PQ, every local validator signs PQ messages with XMSS keys derived from its
+    // BLS key, whose leaf counters live beside its slashing protection record
+    checkNoExternalSignerOnPq(config.getSpec(), config.getValidatorConfig());
+    final Optional<PqKeyFactory> pqKeyFactory =
+        config.getSpec().isMilestoneSupported(SpecMilestone.PQ)
+            ? Optional.of(
+                new PqKeyFactory(
+                    config.getSpec(),
+                    slashingProtector,
+                    new LocalXmssLeafCounters(
+                        SyncDataAccessor.create(slashingProtectionPath), slashingProtectionPath),
+                    services.getDataDirLayout().getValidatorDataDirectory().resolve("pq-keys"),
+                    asyncRunner,
+                    config.getValidatorConfig().getPqKeyRanges(),
+                    config.getValidatorConfig().getPqXmssCacheUrl()))
+            : Optional.empty();
     return ValidatorLoader.create(
         config.getSpec(),
         config.getValidatorConfig(),
@@ -449,7 +469,38 @@ public class ValidatorClientService extends Service {
         config.getValidatorRestApiConfig().isRestApiEnabled()
             ? Optional.of(services.getDataDirLayout())
             : Optional.empty(),
-        updatableGraffitiProvider);
+        updatableGraffitiProvider,
+        pqKeyFactory);
+  }
+
+  /**
+   * PQ validators sign with XMSS keys derived from local BLS keys, which an external signer does
+   * not hold.
+   */
+  @VisibleForTesting
+  static void checkNoExternalSignerOnPq(final Spec spec, final ValidatorConfig validatorConfig) {
+    if (spec.isMilestoneSupported(SpecMilestone.PQ)
+        && !validatorConfig.getValidatorExternalSignerPublicKeySources().isEmpty()) {
+      throw new InvalidConfigurationException(
+          "An external signer cannot sign for validators on a network with PQ: "
+              + "PQ validators sign with XMSS keys derived from local keystores");
+    }
+  }
+
+  /**
+   * PQ block production (with the validator's VRF proof) and the lookup of validators by XMSS key
+   * are served in process only, and the REST API names the all-zero key in PQ duties, so a
+   * validator client on a network with PQ runs in the beacon node's process.
+   */
+  @VisibleForTesting
+  static void checkInProcessBeaconNodeOnPq(final Spec spec, final ValidatorConfig validatorConfig) {
+    if (spec.isMilestoneSupported(SpecMilestone.PQ)
+        && (validatorConfig.getBeaconNodeApiEndpoints().isPresent()
+            || validatorConfig.getSentryNodeConfigurationFile().isPresent())) {
+      throw new InvalidConfigurationException(
+          "A validator client on a network with PQ must run in the beacon node's process: "
+              + "a remote beacon node cannot serve PQ block production or find PQ validators");
+    }
   }
 
   private void initializeValidators(

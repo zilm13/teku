@@ -13,6 +13,8 @@
 
 package tech.pegasys.teku.ethtests.finder;
 
+import static tech.pegasys.teku.spec.config.SpecConfig.FAR_FUTURE_EPOCH;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -33,6 +35,7 @@ import tech.pegasys.teku.spec.config.YamlConfigReader;
 import tech.pegasys.teku.spec.logic.common.statetransition.blockvalidator.BatchSignatureVerifier;
 import tech.pegasys.teku.spec.logic.common.statetransition.blockvalidator.BatchSignatureVerifierImpl;
 import tech.pegasys.teku.spec.networks.Eth2Network;
+import tech.pegasys.teku.xmss.XmssSignatureVerifier;
 
 public class TestDefinition {
 
@@ -89,6 +92,7 @@ public class TestDefinition {
       case TestFork.ELECTRA -> SpecMilestone.ELECTRA;
       case TestFork.FULU -> SpecMilestone.FULU;
       case TestFork.GLOAS -> SpecMilestone.GLOAS;
+      case TestFork.PQ -> SpecMilestone.PQ;
       default -> throw new IllegalArgumentException("Unknown fork: " + fork);
     };
   }
@@ -120,6 +124,10 @@ public class TestDefinition {
             builder ->
                 builder
                     .blsSignatureVerifier(blsSignatureVerifier)
+                    .xmssSignatureVerifier(
+                        blsSignatureVerificationEnabled
+                            ? XmssSignatureVerifier.LEAN_XMSS
+                            : XmssSignatureVerifier.NOOP)
                     .batchSignatureVerifierSupplier(batchSignatureVerifierSupplier),
             readConfigOverrides(milestone));
   }
@@ -184,16 +192,28 @@ public class TestDefinition {
    * (e.g. FAR_FUTURE_EPOCH or the network's real fork epochs), since the state starts on the test
    * fork either way. Teku requires an ordered fork schedule, so drop those overrides and keep the
    * earlier forks active from genesis.
+   *
+   * <p>A vector may also leave its own fork at FAR_FUTURE_EPOCH, as the PQ vectors do: a feature
+   * fork is not scheduled in the configs they copy. Its state starts on that fork too, so that
+   * override is dropped and the fork starts at genesis.
    */
   private static Map<String, Object> dropLaterPriorForkEpochs(
       final Map<String, Object> overrides, final SpecMilestone milestone) {
     final UInt64 forkEpoch =
         Optional.ofNullable(overrides.get(forkEpochKey(milestone)))
             .map(value -> UInt64.valueOf(value.toString()))
+            .filter(epoch -> !epoch.equals(FAR_FUTURE_EPOCH))
             .orElse(UInt64.ZERO);
     return overrides.entrySet().stream()
         .filter(entry -> !isLaterPriorForkEpoch(entry, milestone, forkEpoch))
+        .filter(entry -> !isUnscheduledTestFork(entry, milestone))
         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+  }
+
+  private static boolean isUnscheduledTestFork(
+      final Map.Entry<String, Object> entry, final SpecMilestone milestone) {
+    return entry.getKey().equals(forkEpochKey(milestone))
+        && UInt64.valueOf(entry.getValue().toString()).equals(FAR_FUTURE_EPOCH);
   }
 
   private static boolean isLaterPriorForkEpoch(

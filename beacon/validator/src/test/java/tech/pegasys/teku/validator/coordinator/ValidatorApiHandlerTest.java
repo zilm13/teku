@@ -43,10 +43,13 @@ import static tech.pegasys.teku.spec.datastructures.forkchoice.ForkChoicePayload
 import static tech.pegasys.teku.spec.datastructures.validator.BroadcastValidationLevel.EQUIVOCATION;
 import static tech.pegasys.teku.spec.datastructures.validator.BroadcastValidationLevel.GOSSIP;
 import static tech.pegasys.teku.spec.datastructures.validator.BroadcastValidationLevel.NOT_REQUIRED;
+import static tech.pegasys.teku.validator.api.ValidatorApiChannel.PQ_DUTY_PUBLIC_KEY;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.ints.IntSet;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -58,6 +61,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -88,9 +92,15 @@ import tech.pegasys.teku.ethereum.performance.trackers.BlockProductionAndPublish
 import tech.pegasys.teku.ethereum.performance.trackers.BlockProductionPerformance;
 import tech.pegasys.teku.infrastructure.async.SafeFuture;
 import tech.pegasys.teku.infrastructure.async.SafeFutureAssert;
+import tech.pegasys.teku.infrastructure.bytes.Bytes4;
 import tech.pegasys.teku.infrastructure.metrics.StubMetricsSystem;
 import tech.pegasys.teku.infrastructure.metrics.Validator.ValidatorDutyMetricUtils;
 import tech.pegasys.teku.infrastructure.ssz.SszList;
+import tech.pegasys.teku.infrastructure.ssz.SszVector;
+import tech.pegasys.teku.infrastructure.ssz.collections.SszByteVector;
+import tech.pegasys.teku.infrastructure.telemetry.TelemetryEvent;
+import tech.pegasys.teku.infrastructure.telemetry.TelemetryEvents;
+import tech.pegasys.teku.infrastructure.telemetry.TimePoint;
 import tech.pegasys.teku.infrastructure.time.StubTimeProvider;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.networking.eth2.gossip.subnets.AttestationTopicSubscriber;
@@ -128,9 +138,14 @@ import tech.pegasys.teku.spec.datastructures.state.CheckpointState;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
 import tech.pegasys.teku.spec.datastructures.validator.BroadcastValidationLevel;
 import tech.pegasys.teku.spec.logic.common.util.SyncCommitteeUtil;
+import tech.pegasys.teku.spec.schemas.SchemaDefinitionsGloas;
 import tech.pegasys.teku.spec.util.DataStructureUtil;
 import tech.pegasys.teku.statetransition.attestation.AggregatingAttestationPool;
 import tech.pegasys.teku.statetransition.attestation.AttestationManager;
+import tech.pegasys.teku.statetransition.cl.measurement.ClMeasurement;
+import tech.pegasys.teku.statetransition.cl.measurement.ClMeasurementMetrics;
+import tech.pegasys.teku.statetransition.cl.measurement.ClVoteMeasurement;
+import tech.pegasys.teku.statetransition.cl.measurement.ClVoteMeasurement.VoteKind;
 import tech.pegasys.teku.statetransition.datacolumns.DataAvailabilitySampler;
 import tech.pegasys.teku.statetransition.execution.ExecutionPayloadBidManager;
 import tech.pegasys.teku.statetransition.execution.ExecutionPayloadManager;
@@ -154,6 +169,7 @@ import tech.pegasys.teku.validator.api.SubmitDataError;
 import tech.pegasys.teku.validator.coordinator.performance.DefaultPerformanceTracker;
 import tech.pegasys.teku.validator.coordinator.publisher.BlockPublisher;
 import tech.pegasys.teku.validator.coordinator.publisher.ExecutionPayloadPublisher;
+import tech.pegasys.teku.xmss.XmssPublicKey;
 
 class ValidatorApiHandlerTest {
   private static final Logger LOG = LogManager.getLogger();
@@ -642,6 +658,43 @@ class ValidatorApiHandlerTest {
     verify(performanceTracker)
         .saveProducedBlock(
             blockContainerAndMetaData.blockContainer().getBlock().getSlotAndBlockRoot());
+  }
+
+  @Test
+  void createUnsignedPqBlock_shouldRevealTheVrfProof() {
+    setUp(TestSpecFactory.createMinimalPq());
+    final UInt64 newSlot = UInt64.valueOf(25);
+    final BeaconState blockSlotState = dataStructureUtil.randomBeaconState(newSlot);
+    final SszVector<SszByteVector> vrfRandaoReveal = dataStructureUtil.randomVrfProof();
+    final List<Bytes> vrfProof = vrfRandaoReveal.stream().map(SszByteVector::getBytes).toList();
+    final BlockContainerAndMetaData blockContainerAndMetaData =
+        dataStructureUtil.randomBlockContainerAndMetaData(newSlot);
+    mockRequiredMethodsForBlockProduction(blockSlotState, newSlot);
+    final ArgumentCaptor<BlockProductionContext> context =
+        ArgumentCaptor.forClass(BlockProductionContext.class);
+    when(blockFactory.createUnsignedBlock(context.capture()))
+        .thenReturn(SafeFuture.completedFuture(blockContainerAndMetaData));
+
+    assertThat(
+            validatorApiHandler.createUnsignedPqBlock(
+                newSlot, vrfProof, Optional.empty(), false, Optional.empty()))
+        .isCompletedWithValue(Optional.of(blockContainerAndMetaData));
+
+    assertThat(context.getValue().vrfRandaoReveal()).contains(vrfRandaoReveal);
+  }
+
+  @Test
+  void createUnsignedPqBlock_shouldRefuseASlotBeforePq() {
+    final SafeFuture<Optional<BlockContainerAndMetaData>> result =
+        validatorApiHandler.createUnsignedPqBlock(
+            UInt64.valueOf(25),
+            dataStructureUtil.randomVrfProof().stream().map(SszByteVector::getBytes).toList(),
+            Optional.empty(),
+            false,
+            Optional.empty());
+
+    assertThatSafeFuture(result).isCompletedExceptionallyWith(IllegalArgumentException.class);
+    verifyNoInteractions(blockFactory);
   }
 
   @Test
@@ -1395,6 +1448,85 @@ class ValidatorApiHandlerTest {
   }
 
   @Test
+  void getValidatorIndicesByXmssKey_shouldFindValidatorsOfAPqState() {
+    setUp(TestSpecFactory.createMinimalPq());
+    final BeaconState state = dataStructureUtil.randomBeaconState();
+    final XmssPublicKey validator1 = state.getValidators().get(1).getXmssPublicKey();
+    final XmssPublicKey unknownValidator = dataStructureUtil.randomXmssPublicKey();
+    when(chainDataClient.getBestState()).thenReturn(Optional.of(SafeFuture.completedFuture(state)));
+
+    assertThatSafeFuture(
+            validatorApiHandler.getValidatorIndicesByXmssKey(List.of(validator1, unknownValidator)))
+        .isCompletedWithValue(Optional.of(Map.of(validator1, 1)));
+    // A PQ registry has no BLS keys to find
+    assertThatSafeFuture(
+            validatorApiHandler.getValidatorIndices(List.of(dataStructureUtil.randomPublicKey())))
+        .isCompletedWithValue(Optional.of(Map.of()));
+  }
+
+  @Test
+  void getProposerDuties_shouldNamePqProposersByIndexOnly() {
+    setUp(TestSpecFactory.createMinimalPq());
+    final BeaconState state = createStateWithActiveValidators(epochStartSlot);
+    when(chainDataClient.getStateAtSlotExact(epochStartSlot))
+        .thenReturn(completedFuture(Optional.of(state)));
+    when(chainDataClient.getCurrentEpoch()).thenReturn(EPOCH);
+    when(chainDataClient.getBestBlockRoot())
+        .thenReturn(Optional.of(dataStructureUtil.randomBytes32()));
+
+    final ProposerDuties duties =
+        assertCompletedSuccessfully(validatorApiHandler.getProposerDuties(EPOCH, true))
+            .orElseThrow();
+    assertThat(duties.getDuties()).hasSize(spec.slotsPerEpoch(EPOCH));
+    // A PQ state holds no BLS keys
+    assertThat(duties.getDuties())
+        .allSatisfy(
+            duty -> {
+              assertThat(duty.getPublicKey()).isEqualTo(PQ_DUTY_PUBLIC_KEY);
+              assertThat(duty.getValidatorIndex())
+                  .isEqualTo(spec.getBeaconProposerIndex(state, duty.getSlot()));
+            });
+  }
+
+  @Test
+  void getPtcDuties_shouldNamePqValidatorsByIndexOnly() {
+    setUp(TestSpecFactory.createMinimalPq());
+    final BeaconState state = createStateWithActiveValidatorsAndInitialisedPtcWindow();
+    when(chainDataClient.getStateAtSlotExact(previousEpochStartSlot))
+        .thenReturn(completedFuture(Optional.of(state)));
+    when(chainDataClient.getCurrentEpoch()).thenReturn(PREVIOUS_EPOCH);
+    final Int2ObjectMap<UInt64> assignments =
+        spec.getValidatorIndexToPtcAssignmentMap(state, EPOCH);
+    assertThat(assignments).isNotEmpty();
+
+    final PayloadTimelinessCommitteeDuties duties =
+        assertCompletedSuccessfully(
+                validatorApiHandler.getPayloadTimelinessCommitteeDuties(
+                    EPOCH, IntList.of(IntStream.range(0, 32).toArray())))
+            .orElseThrow();
+    assertThat(duties.duties())
+        .containsExactlyInAnyOrderElementsOf(
+            assignments.int2ObjectEntrySet().stream()
+                .map(
+                    entry ->
+                        new PtcDuty(
+                            PQ_DUTY_PUBLIC_KEY,
+                            UInt64.valueOf(entry.getIntKey()),
+                            entry.getValue()))
+                .toList());
+  }
+
+  @Test
+  void getValidatorIndicesByXmssKey_shouldReturnEmptyWhenBestStateNotAvailable() {
+    when(chainDataClient.getBestState()).thenReturn(Optional.empty());
+
+    assertThatSafeFuture(
+            validatorApiHandler.getValidatorIndicesByXmssKey(
+                List.of(dataStructureUtil.randomXmssPublicKey())))
+        .isCompletedWithValue(Optional.empty());
+  }
+
+  @Test
   void sendSyncCommitteeMessages_shouldAllowEmptyRequest() {
     final List<SyncCommitteeMessage> messages = List.of();
     final SafeFuture<List<SubmitDataError>> result =
@@ -1741,6 +1873,128 @@ class ValidatorApiHandlerTest {
                 state.getValidators().get(8).getPublicKey(),
                 UInt64.valueOf(8),
                 UInt64.valueOf(108)));
+  }
+
+  @Test
+  public void getPtcDuties_shouldMakeServedDutiesTheOriginOfTheirVotes() {
+    final BeaconState state = createStateWithActiveValidatorsAndInitialisedPtcWindow();
+    when(chainDataClient.getStateAtSlotExact(previousEpochStartSlot))
+        .thenReturn(completedFuture(Optional.of(state)));
+    when(chainDataClient.getCurrentEpoch()).thenReturn(EPOCH.minus(ONE));
+    final List<TelemetryEvent> records = startClVoteMeasurement();
+    try {
+      assertCompletedSuccessfully(
+          validatorApiHandler.getPayloadTimelinessCommitteeDuties(EPOCH, IntList.of(3, 8, 42)));
+
+      final UInt64 slot = UInt64.valueOf(110);
+      assertThat(publishedRole(records, VoteKind.PAYLOAD_ATTESTATION, ptcVote(slot, 3)))
+          .isEqualTo("originator");
+      assertThat(records.getLast().data().get("origin"))
+          .isEqualTo(
+              Map.of("basis", "local_duty", "reference", "teku-ptc-duty/slot/110/validator/3"));
+      // validator 8's duty is at slot 108
+      assertThat(publishedRole(records, VoteKind.PAYLOAD_ATTESTATION, ptcVote(slot, 8)))
+          .isEqualTo("api_submission");
+    } finally {
+      stopClVoteMeasurement();
+    }
+  }
+
+  @Test
+  public void getAttestationDuties_shouldMakeServedDutiesTheOriginOfTheirVotes() {
+    final BeaconState state = createStateWithActiveValidators();
+    when(chainDataClient.getStateAtSlotExact(previousEpochStartSlot))
+        .thenReturn(completedFuture(Optional.of(state)));
+    when(chainDataClient.getCurrentEpoch()).thenReturn(EPOCH.minus(ONE));
+    final List<TelemetryEvent> records = startClVoteMeasurement();
+    try {
+      assertCompletedSuccessfully(validatorApiHandler.getAttestationDuties(EPOCH, IntList.of(1)));
+
+      // validator 1's duty is at slot 108
+      assertThat(
+              publishedRole(
+                  records, VoteKind.SINGLE_ATTESTATION, singleAttestation(UInt64.valueOf(108), 1)))
+          .isEqualTo("originator");
+      assertThat(
+              publishedRole(
+                  records, VoteKind.SINGLE_ATTESTATION, singleAttestation(UInt64.valueOf(109), 1)))
+          .isEqualTo("api_submission");
+    } finally {
+      stopClVoteMeasurement();
+    }
+  }
+
+  private List<TelemetryEvent> startClVoteMeasurement() {
+    final List<TelemetryEvent> records = new ArrayList<>();
+    final int slotsPerEpoch = spec.getGenesisSpecConfig().getSlotsPerEpoch();
+    ClVoteMeasurement.configure(
+        Map.of(
+            VoteKind.PAYLOAD_ATTESTATION,
+            ClVoteMeasurement.Sampling.of(slotsPerEpoch, Optional.empty()),
+            VoteKind.SINGLE_ATTESTATION,
+            ClVoteMeasurement.Sampling.of(slotsPerEpoch, Optional.empty())));
+    ClVoteMeasurement.start(
+        new ClMeasurement.Context(Bytes32.ZERO, UInt64.ZERO, Duration.ofSeconds(6), "test"),
+        new TelemetryEvents() {
+          @Override
+          public boolean isEnabled(final String family) {
+            return family.equals("cl-ptc") || family.equals("cl-attestation");
+          }
+
+          @Override
+          public TimePoint now() {
+            return new TimePoint("77777777-7777-4777-8777-777777777777", 1, 1);
+          }
+
+          @Override
+          public void publishContext(final TelemetryEvent context) {}
+
+          @Override
+          public void emit(final TelemetryEvent event) {
+            records.add(event);
+          }
+
+          @Override
+          public void close() {}
+        },
+        ClMeasurementMetrics.NOOP);
+    return records;
+  }
+
+  private void stopClVoteMeasurement() {
+    ClVoteMeasurement.stop();
+    ClVoteMeasurement.configure(Map.of());
+  }
+
+  private Object publishedRole(
+      final List<TelemetryEvent> records, final VoteKind kind, final Object vote) {
+    final ClVoteMeasurement.Publication publication =
+        ClVoteMeasurement.publication(kind, vote, Bytes4.fromHexString("0x01020304"));
+    publication.invoked();
+    publication.returned(Optional.empty());
+    return records.getLast().data().get("role");
+  }
+
+  private PayloadAttestationMessage ptcVote(final UInt64 slot, final int validatorIndex) {
+    return SchemaDefinitionsGloas.required(spec.atSlot(slot).getSchemaDefinitions())
+        .getPayloadAttestationMessageSchema()
+        .create(
+            UInt64.valueOf(validatorIndex),
+            dataStructureUtil.randomPayloadAttestationData(slot),
+            dataStructureUtil.randomSignature());
+  }
+
+  private Attestation singleAttestation(final UInt64 slot, final int validatorIndex) {
+    return spec.atSlot(slot)
+        .getSchemaDefinitions()
+        .toVersionElectra()
+        .orElseThrow()
+        .getSingleAttestationSchema()
+        .create(
+            ZERO,
+            UInt64.valueOf(validatorIndex),
+            dataStructureUtil.randomAttestationData(slot),
+            dataStructureUtil.randomSignature());
   }
 
   @Test

@@ -30,6 +30,7 @@ import static tech.pegasys.teku.statetransition.util.RPCFetchDelayProvider.DEFAU
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.Throwables;
+import io.libp2p.core.crypto.PrivKey;
 import it.unimi.dsi.fastutil.ints.IntSet;
 import java.io.IOException;
 import java.net.BindException;
@@ -90,8 +91,10 @@ import tech.pegasys.teku.infrastructure.io.PortAvailability;
 import tech.pegasys.teku.infrastructure.metrics.SettableGauge;
 import tech.pegasys.teku.infrastructure.metrics.SettableLabelledGauge;
 import tech.pegasys.teku.infrastructure.metrics.TekuMetricCategory;
+import tech.pegasys.teku.infrastructure.telemetry.TelemetryEvents;
 import tech.pegasys.teku.infrastructure.time.TimeProvider;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
+import tech.pegasys.teku.infrastructure.version.VersionProvider;
 import tech.pegasys.teku.kzg.KZG;
 import tech.pegasys.teku.networking.eth2.Eth2P2PNetwork;
 import tech.pegasys.teku.networking.eth2.Eth2P2PNetworkBuilder;
@@ -112,6 +115,8 @@ import tech.pegasys.teku.networking.eth2.mock.NoOpEth2P2PNetwork;
 import tech.pegasys.teku.networking.eth2.peers.DataColumnPeerManagerImpl;
 import tech.pegasys.teku.networking.eth2.peers.MetadataDasPeerCustodyTracker;
 import tech.pegasys.teku.networking.p2p.discovery.DiscoveryConfig;
+import tech.pegasys.teku.networking.p2p.discovery.discv5.DiscV5Service;
+import tech.pegasys.teku.networking.p2p.libp2p.LibP2PPrivateKeyLoader;
 import tech.pegasys.teku.networks.Eth2NetworkConfiguration;
 import tech.pegasys.teku.networks.StateBoostrapConfig;
 import tech.pegasys.teku.service.serviceutils.Service;
@@ -126,6 +131,7 @@ import tech.pegasys.teku.spec.SpecVersion;
 import tech.pegasys.teku.spec.config.SpecConfig;
 import tech.pegasys.teku.spec.config.SpecConfigDeneb;
 import tech.pegasys.teku.spec.config.SpecConfigFulu;
+import tech.pegasys.teku.spec.config.SpecConfigPq;
 import tech.pegasys.teku.spec.datastructures.attestation.ValidatableAttestation;
 import tech.pegasys.teku.spec.datastructures.blobs.versions.deneb.BlobSidecar;
 import tech.pegasys.teku.spec.datastructures.blocks.SignedBeaconBlock;
@@ -151,6 +157,7 @@ import tech.pegasys.teku.spec.networks.Eth2Network;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitionsElectra;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitionsFulu;
 import tech.pegasys.teku.statetransition.CustodyGroupCountChannel;
+import tech.pegasys.teku.statetransition.DisabledOperationPool;
 import tech.pegasys.teku.statetransition.EpochCachePrimer;
 import tech.pegasys.teku.statetransition.LocalOperationAcceptedFilter;
 import tech.pegasys.teku.statetransition.MappedOperationPool;
@@ -160,6 +167,7 @@ import tech.pegasys.teku.statetransition.SimpleOperationPool;
 import tech.pegasys.teku.statetransition.attestation.AggregatingAttestationPool;
 import tech.pegasys.teku.statetransition.attestation.AggregatingAttestationPoolV2;
 import tech.pegasys.teku.statetransition.attestation.AttestationManager;
+import tech.pegasys.teku.statetransition.attestation.SingleAttestationPoolPq;
 import tech.pegasys.teku.statetransition.attestation.utils.AggregatingAttestationPoolProfiler;
 import tech.pegasys.teku.statetransition.attestation.utils.AggregatingAttestationPoolProfilerCSV;
 import tech.pegasys.teku.statetransition.blobs.BlobSidecarManager;
@@ -175,6 +183,8 @@ import tech.pegasys.teku.statetransition.block.BlockManager;
 import tech.pegasys.teku.statetransition.block.FailedExecutionPool;
 import tech.pegasys.teku.statetransition.block.FutureBlockPool;
 import tech.pegasys.teku.statetransition.block.ReceivedBlockEventsChannel;
+import tech.pegasys.teku.statetransition.cl.measurement.ClMeasurementController;
+import tech.pegasys.teku.statetransition.cl.measurement.ClMeasurementMetrics;
 import tech.pegasys.teku.statetransition.datacolumns.BlobKzgCommitmentsProvider;
 import tech.pegasys.teku.statetransition.datacolumns.CanonicalBlockResolver;
 import tech.pegasys.teku.statetransition.datacolumns.CurrentSlotProvider;
@@ -393,7 +403,7 @@ public class BeaconChainController extends Service implements BeaconChainControl
   protected volatile OperationPool<AttesterSlashing> attesterSlashingPool;
   protected volatile OperationPool<ProposerSlashing> proposerSlashingPool;
   protected volatile OperationPool<SignedVoluntaryExit> voluntaryExitPool;
-  protected volatile MappedOperationPool<SignedBlsToExecutionChange> blsToExecutionChangePool;
+  protected volatile OperationPool<SignedBlsToExecutionChange> blsToExecutionChangePool;
   protected volatile SyncCommitteeContributionPool syncCommitteeContributionPool;
   protected volatile SyncCommitteeMessagePool syncCommitteeMessagePool;
   protected volatile PayloadAttestationPool payloadAttestationPool;
@@ -437,6 +447,8 @@ public class BeaconChainController extends Service implements BeaconChainControl
   protected volatile Optional<DataColumnSidecarRetriever> recoveringSidecarRetriever =
       Optional.empty();
   protected volatile Optional<DataColumnSidecarRetriever> simpleSidecarRetriever = Optional.empty();
+  protected volatile Optional<ClMeasurementController> clMeasurementController = Optional.empty();
+  protected final TelemetryEvents telemetryEvents;
   protected volatile AvailabilityCheckerFactory<UInt64> dasSamplerManager;
   protected volatile DasSamplerBasic dasSamplerBasic = DasSamplerBasic.NOOP;
   protected volatile DataAvailabilitySampler dataAvailabilitySampler;
@@ -479,6 +491,7 @@ public class BeaconChainController extends Service implements BeaconChainControl
             eth2NetworkConfig.getAsyncBeaconChainMaxThreads(),
             eth2NetworkConfig.getAsyncBeaconChainMaxQueue());
     this.eventAsyncRunner = serviceConfig.createAsyncRunner("events", 10);
+    this.telemetryEvents = serviceConfig.getTelemetryEvents();
     this.networkAsyncRunner =
         serviceConfig.createAsyncRunner(
             "p2p",
@@ -650,7 +663,8 @@ public class BeaconChainController extends Service implements BeaconChainControl
                   terminalPowBlockMonitor.ifPresent(TerminalPowBlockMonitor::stop);
                   recoveringSidecarRetriever.ifPresent(DataColumnSidecarRetriever::stop);
                 }))
-        .thenRun(forkChoiceExecutor::stop);
+        .thenRun(forkChoiceExecutor::stop)
+        .thenRun(() -> clMeasurementController.ifPresent(ClMeasurementController::stop));
   }
 
   protected SafeFuture<?> initialize() {
@@ -740,6 +754,16 @@ public class BeaconChainController extends Service implements BeaconChainControl
         .thenCompose(__ -> timerService.start());
   }
 
+  /** A network that starts with PQ at genesis: PQ_FORK_EPOCH other than 0 is refused (M1). */
+  protected boolean isPqNetwork() {
+    return spec.getGenesisSpec().getMilestone().isGreaterThanOrEqualTo(SpecMilestone.PQ);
+  }
+
+  /** PQ has no sync committee, so it has no light client to serve (plan 5.14). */
+  protected boolean isLightClientServerEnabled() {
+    return beaconConfig.eth2NetworkConfig().isLightClientServerEnabled() && !isPqNetwork();
+  }
+
   private boolean isUsingCustomInitialState() {
     return beaconConfig.eth2NetworkConfig().getNetworkBoostrapConfig().isUsingCustomInitialState();
   }
@@ -783,6 +807,7 @@ public class BeaconChainController extends Service implements BeaconChainControl
     initLightClientUpdateStore();
     initLightClientServerService();
 
+    initClMeasurement();
     initAggregatingAttestationPool();
     initAttesterSlashingPool();
     initProposerSlashingPool();
@@ -1094,6 +1119,7 @@ public class BeaconChainController extends Service implements BeaconChainControl
       final DefaultExecutionPayloadManager executionPayloadManager =
           new DefaultExecutionPayloadManager(
               spec,
+              timeProvider,
               beaconAsyncRunner,
               executionPayloadGossipValidator,
               forkChoice,
@@ -1499,7 +1525,8 @@ public class BeaconChainController extends Service implements BeaconChainControl
 
   protected void initGossipValidationHelper() {
     LOG.debug("BeaconChainController.initGossipValidationHelper()");
-    gossipValidationHelper = new GossipValidationHelper(spec, recentChainData, metricsSystem);
+    gossipValidationHelper =
+        new GossipValidationHelper(spec, timeProvider, recentChainData, metricsSystem);
   }
 
   protected void initPerformanceTracker() {
@@ -1572,6 +1599,11 @@ public class BeaconChainController extends Service implements BeaconChainControl
 
   protected void initVoluntaryExitPool() {
     LOG.debug("BeaconChainController.initVoluntaryExitPool()");
+    if (isPqNetwork()) {
+      // A PQ block has no voluntary exits: a validator exits by an execution request
+      voluntaryExitPool = new DisabledOperationPool<>("Voluntary exits are not supported on PQ");
+      return;
+    }
     final VoluntaryExitValidator validator =
         new VoluntaryExitValidator(spec, recentChainData, timeProvider, gossipValidationHelper);
     voluntaryExitPool =
@@ -1587,6 +1619,12 @@ public class BeaconChainController extends Service implements BeaconChainControl
 
   protected void initSignedBlsToExecutionChangePool() {
     LOG.debug("BeaconChainController.initSignedBlsToExecutionChangePool()");
+    if (isPqNetwork()) {
+      // A PQ block has no BLS-change messages and a PQ validator has no BLS key to change from
+      blsToExecutionChangePool =
+          new DisabledOperationPool<>("BLS to execution changes are not supported on PQ");
+      return;
+    }
     final SignedBlsToExecutionChangeValidator validator =
         new SignedBlsToExecutionChangeValidator(
             spec, timeProvider, recentChainData, signatureVerificationService);
@@ -1729,7 +1767,7 @@ public class BeaconChainController extends Service implements BeaconChainControl
   }
 
   protected SafeFuture<Void> loadLightClientUpdates() {
-    if (!beaconConfig.eth2NetworkConfig().isLightClientServerEnabled()) {
+    if (!isLightClientServerEnabled()) {
       return SafeFuture.COMPLETE;
     }
     return combinedChainDataClient
@@ -1764,7 +1802,7 @@ public class BeaconChainController extends Service implements BeaconChainControl
   }
 
   protected void initLightClientServerService() {
-    if (!beaconConfig.eth2NetworkConfig().isLightClientServerEnabled()) {
+    if (!isLightClientServerEnabled()) {
       LOG.debug("BeaconChainController.initLightClientServerService() - disabled");
       return;
     }
@@ -1792,6 +1830,7 @@ public class BeaconChainController extends Service implements BeaconChainControl
     forkChoice =
         new ForkChoice(
             spec,
+            timeProvider,
             forkChoiceExecutor,
             recentChainData,
             forkChoiceNotifier,
@@ -1846,6 +1885,10 @@ public class BeaconChainController extends Service implements BeaconChainControl
             storageUpdateChannel,
             eventChannels.getPublisher(Eth1DepositStorageChannel.class, beaconAsyncRunner),
             spec);
+    if (isPqNetwork()) {
+      // A PQ state has no eth1 data or deposit index to follow (EIP-8015)
+      return;
+    }
     eventChannels
         .subscribe(Eth1EventsChannel.class, depositProvider)
         .subscribe(FinalizedCheckpointChannel.class, depositProvider);
@@ -1871,7 +1914,13 @@ public class BeaconChainController extends Service implements BeaconChainControl
 
   protected void initSubnetSubscriber() {
     LOG.debug("BeaconChainController.initSubnetSubscriber");
-    if (beaconConfig.p2pConfig().isSubscribeAllSubnetsEnabled()) {
+    if (isPqNetwork()) {
+      // PQ p2p-interface.md: every node subscribes to the one attestation subnet
+      this.stableSubnetSubscriber =
+          AllSubnetsSubscriber.create(
+              attestationTopicSubscriber,
+              SpecConfigPq.required(spec.getGenesisSpecConfig()).getAttestationSubnetCountPq());
+    } else if (beaconConfig.p2pConfig().isSubscribeAllSubnetsEnabled()) {
       LOG.info("Subscribing to all attestation subnets");
       this.stableSubnetSubscriber =
           AllSubnetsSubscriber.create(attestationTopicSubscriber, spec.getNetworkingConfig());
@@ -2016,7 +2065,8 @@ public class BeaconChainController extends Service implements BeaconChainControl
               executionPayloadGossipChannel,
               dataColumnSidecarGossipChannel,
               executionPayloadManager,
-              recentChainData);
+              recentChainData,
+              beaconConfig.p2pConfig().isGossipBlobsAfterBlockEnabled());
     } else {
       executionPayloadFactory = ExecutionPayloadFactory.NOOP;
       executionPayloadPublisher = ExecutionPayloadPublisher.NOOP;
@@ -2155,15 +2205,45 @@ public class BeaconChainController extends Service implements BeaconChainControl
                 syncCommitteeStateUtils,
                 signatureVerificationService,
                 gossipValidationHelper));
+    if (isPqNetwork()) {
+      // PQ has no sync committee: the pools stay empty, as L drops their topics
+      return;
+    }
     eventChannels
         .subscribe(SlotEventsChannel.class, syncCommitteeContributionPool)
         .subscribe(SlotEventsChannel.class, syncCommitteeMessagePool);
+  }
+
+  /**
+   * Exports the CL object telemetry events when --telemetry-events selects cl, and the vote
+   * profiles when it selects cl-ptc or cl-attestation.
+   */
+  protected void initClMeasurement() {
+    if (!ClMeasurementController.isSelected(telemetryEvents)) {
+      return;
+    }
+    final ClMeasurementController controller =
+        new ClMeasurementController(
+            spec,
+            recentChainData,
+            telemetryEvents,
+            VersionProvider.VERSION,
+            new ClMeasurementMetrics(metricsSystem),
+            beaconConfig.getMetricsConfig().getTelemetryPtcSlots(),
+            beaconConfig.getMetricsConfig().getTelemetryAttestationSlots());
+    clMeasurementController = Optional.of(controller);
+    eventChannels.subscribe(SlotEventsChannel.class, controller);
   }
 
   protected void initP2PNetwork() {
     LOG.debug("BeaconChainController.initP2PNetwork()");
     if (!beaconConfig.p2pConfig().getNetworkConfig().isEnabled()) {
       this.p2pNetwork = new NoOpEth2P2PNetwork(spec);
+      if (spec.isMilestoneSupported(SpecMilestone.FULU)) {
+        // Custody is computed from the node id. Derive it from the p2p private key, the same way
+        // discovery does, so the node keeps the custody columns it has when p2p is enabled.
+        this.nodeId = computeNodeIdFromP2pPrivateKey();
+      }
       return;
     }
 
@@ -2333,6 +2413,14 @@ public class BeaconChainController extends Service implements BeaconChainControl
                         "Failed to get NodeId from Discovery System"));
   }
 
+  private UInt256 computeNodeIdFromP2pPrivateKey() {
+    final PrivKey privateKey =
+        new LibP2PPrivateKeyLoader(
+                keyValueStore, beaconConfig.p2pConfig().getNetworkConfig().getPrivateKeySource())
+            .get();
+    return UInt256.fromBytes(DiscV5Service.computeNodeId(Bytes.wrap(privateKey.raw())));
+  }
+
   private void publishLightClientUpdate(
       final UInt64 signatureSlot, final BooleanSupplier markForwarded, final Runnable publish) {
     hasLocalSyncCommitteeDutyAt(signatureSlot)
@@ -2418,19 +2506,32 @@ public class BeaconChainController extends Service implements BeaconChainControl
             : AggregatingAttestationPoolProfiler.NOOP;
 
     aggregatingAttestationPool =
-        new AggregatingAttestationPoolV2(
-            spec,
-            recentChainData,
-            metricsSystem,
-            DEFAULT_MAXIMUM_ATTESTATION_COUNT,
-            profiler,
-            eth2NetworkConfiguration.getAggregatingAttestationPoolV2BlockAggregationTimeLimit(),
-            eth2NetworkConfiguration
-                .getAggregatingAttestationPoolV2TotalBlockAggregationTimeLimit());
+        isPqNetwork()
+            ? createSingleAttestationPoolPq()
+            : new AggregatingAttestationPoolV2(
+                spec,
+                recentChainData,
+                metricsSystem,
+                DEFAULT_MAXIMUM_ATTESTATION_COUNT,
+                profiler,
+                eth2NetworkConfiguration.getAggregatingAttestationPoolV2BlockAggregationTimeLimit(),
+                eth2NetworkConfiguration
+                    .getAggregatingAttestationPoolV2TotalBlockAggregationTimeLimit());
 
     eventChannels.subscribe(SlotEventsChannel.class, aggregatingAttestationPool);
     blockImporter.subscribeToVerifiedBlockAttestations(
         aggregatingAttestationPool::onAttestationsIncludedInBlock);
+  }
+
+  /**
+   * PQ attestations are not aggregated (validator.md, Attestations), so a PQ network keeps single
+   * attestations instead. Every attester of two epochs fits, and as many again for votes on other
+   * data.
+   */
+  private SingleAttestationPoolPq createSingleAttestationPoolPq() {
+    final int attestingSetLimit =
+        SpecConfigPq.required(spec.getGenesisSpec().getConfig()).getAttestingSetLimit();
+    return new SingleAttestationPoolPq(spec, recentChainData, metricsSystem, 4 * attestingSetLimit);
   }
 
   public void initRestAPI() {
@@ -2452,7 +2553,7 @@ public class BeaconChainController extends Service implements BeaconChainControl
                 dataProvider,
                 eth1DataProvider,
                 beaconConfig.beaconRestApiConfig(),
-                beaconConfig.eth2NetworkConfig().isLightClientServerEnabled(),
+                isLightClientServerEnabled(),
                 eventChannels,
                 eventAsyncRunner,
                 timeProvider,
@@ -2774,6 +2875,7 @@ public class BeaconChainController extends Service implements BeaconChainControl
             .genesisTime(config.getInteropGenesisTime())
             .addMockValidators(config.getInteropNumberOfValidators())
             .executionPayloadHeader(executionPayloadHeader)
+            .pqKeyRanges(beaconConfig.validatorConfig().getPqKeyRanges())
             .build();
 
     recentChainData.initializeFromGenesis(genesisState, timeProvider.getTimeInSeconds());
