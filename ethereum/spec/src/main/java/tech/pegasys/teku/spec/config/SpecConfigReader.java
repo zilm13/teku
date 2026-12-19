@@ -52,6 +52,7 @@ import tech.pegasys.teku.spec.config.builder.ElectraBuilder;
 import tech.pegasys.teku.spec.config.builder.FuluBuilder;
 import tech.pegasys.teku.spec.config.builder.GloasBuilder;
 import tech.pegasys.teku.spec.config.builder.HezeBuilder;
+import tech.pegasys.teku.spec.config.builder.PqdcBuilder;
 import tech.pegasys.teku.spec.config.builder.SpecConfigBuilder;
 
 public class SpecConfigReader {
@@ -69,6 +70,20 @@ public class SpecConfigReader {
           "EIP6110_FORK_EPOCH",
           "WHISK_FORK_VERSION",
           "WHISK_FORK_EPOCH",
+          // In the EIP-8453 spec's files for the forks it builds on, unused by Pqdc
+          "PQ_FORK_VERSION",
+          "PQ_FORK_EPOCH",
+          "EIP7805_FORK_VERSION",
+          "EIP7805_FORK_EPOCH",
+          "UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY",
+          "AGGREGATION_CUTOFF_BPS",
+          "AGGREGATE_DUE_BPS_PQ",
+          "X_MAX_COMMITTEE_COUNT_PER_SLOT",
+          "X_COMMITTEE_COUNTS",
+          "MAX_COMMITTEES_PER_SLOT_PQ",
+          "MIN_ATTESTATION_INCLUSION_DELAY_PQ",
+          "MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE_PQ",
+          "MAX_ATTESTER_SLASHING_SIZE_PQ",
           // Old merge config item which is no longer used, ignore for backwards compatibility
           "TRANSITION_TOTAL_DIFFICULTY",
           // Deprecated fields
@@ -247,6 +262,16 @@ public class SpecConfigReader {
               final String constantKey = camelToSnakeCase(setter.getName());
               final Object rawValue = unprocessedConfig.get(constantKey);
               invokeSetter(setter, configBuilder::hezeBuilder, constantKey, rawValue);
+              unprocessedConfig.remove(constantKey);
+            });
+
+    // Process pqdc config
+    streamConfigSetters(PqdcBuilder.class)
+        .forEach(
+            setter -> {
+              final String constantKey = camelToSnakeCase(setter.getName());
+              final Object rawValue = unprocessedConfig.get(constantKey);
+              invokeSetter(setter, configBuilder::pqdcBuilder, constantKey, rawValue);
               unprocessedConfig.remove(constantKey);
             });
 

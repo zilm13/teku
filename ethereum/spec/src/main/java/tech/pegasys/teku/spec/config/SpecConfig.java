@@ -78,6 +78,12 @@ public interface SpecConfig extends NetworkingSpecConfig {
 
   UInt64 getHezeForkEpoch();
 
+  // EIP8453_FORK_VERSION
+  Bytes4 getPqdcForkVersion();
+
+  // EIP8453_FORK_EPOCH
+  UInt64 getPqdcForkEpoch();
+
   // Config: Time parameters
   int getSecondsPerSlot();
 
@@ -245,6 +251,10 @@ public interface SpecConfig extends NetworkingSpecConfig {
   }
 
   default Optional<SpecConfigHeze> toVersionHeze() {
+    return Optional.empty();
+  }
+
+  default Optional<SpecConfigPqdc> toVersionPqdc() {
     return Optional.empty();
   }
 

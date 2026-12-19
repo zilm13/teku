@@ -275,6 +275,14 @@ public class Eth2NetworkOptions {
   private UInt64 hezeForkEpoch;
 
   @Option(
+      names = {"--Xnetwork-pqdc-fork-epoch"},
+      hidden = true,
+      paramLabel = "<epoch>",
+      description = "Override the Pqdc fork activation epoch.",
+      arity = "1")
+  private UInt64 pqdcForkEpoch;
+
+  @Option(
       names = {"--Xnetwork-total-terminal-difficulty-override"},
       hidden = true,
       paramLabel = "<uint256>",
@@ -570,6 +578,19 @@ public class Eth2NetworkOptions {
         implicitEpochDefault(electraForkEpoch, builder::electraForkEpoch);
         implicitEpochDefault(fuluForkEpoch, builder::fuluForkEpoch);
         implicitEpochDefault(gloasForkEpoch, builder::gloasForkEpoch);
+      }
+    }
+    if (pqdcForkEpoch != null) {
+      builder.pqdcForkEpoch(pqdcForkEpoch);
+      if (pqdcForkEpoch.isZero()) {
+        implicitEpochDefault(altairForkEpoch, builder::altairForkEpoch);
+        implicitEpochDefault(bellatrixForkEpoch, builder::bellatrixForkEpoch);
+        implicitEpochDefault(capellaForkEpoch, builder::capellaForkEpoch);
+        implicitEpochDefault(denebForkEpoch, builder::denebForkEpoch);
+        implicitEpochDefault(electraForkEpoch, builder::electraForkEpoch);
+        implicitEpochDefault(fuluForkEpoch, builder::fuluForkEpoch);
+        implicitEpochDefault(gloasForkEpoch, builder::gloasForkEpoch);
+        implicitEpochDefault(hezeForkEpoch, builder::hezeForkEpoch);
       }
     }
     if (totalTerminalDifficultyOverride != null) {

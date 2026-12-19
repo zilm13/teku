@@ -236,6 +236,16 @@ public class DelegatingSpecConfig implements SpecConfig {
   }
 
   @Override
+  public Bytes4 getPqdcForkVersion() {
+    return specConfig.getPqdcForkVersion();
+  }
+
+  @Override
+  public UInt64 getPqdcForkEpoch() {
+    return specConfig.getPqdcForkEpoch();
+  }
+
+  @Override
   public int getSecondsPerSlot() {
     return specConfig.getSecondsPerSlot();
   }

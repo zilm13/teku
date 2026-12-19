@@ -43,6 +43,12 @@ public class Domain {
   // Heze
   public static final Bytes4 INCLUSION_LIST_COMMITTEE = Bytes4.fromHexString("0x10000000");
 
+  // Pqdc
+  public static final Bytes4 HEAD_VOTE = Bytes4.fromHexString("0x12000000");
+  public static final Bytes4 HEAD_VOTE_COMMITTEE = Bytes4.fromHexString("0x13000000");
+  public static final Bytes4 FINALITY_ATTESTER = Bytes4.fromHexString("0x14000000");
+  public static final Bytes4 HEAD_VOTE_AGGREGATE = Bytes4.fromHexString("0x15000000");
+
   // builder-specs
   public static final Bytes4 BUILDER_REQUEST_AUTH = Bytes4.fromHexString("0x0B000001");
 }

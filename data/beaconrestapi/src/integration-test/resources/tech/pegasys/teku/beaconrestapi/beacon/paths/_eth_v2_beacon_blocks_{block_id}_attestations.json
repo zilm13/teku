@@ -32,7 +32,8 @@
                 "electra",
                 "fulu",
                 "gloas",
-                "heze"
+                "heze",
+                "pqdc"
               ],
               "example": "phase0"
             }
