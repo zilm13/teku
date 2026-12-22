@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 import org.hyperledger.besu.plugin.services.MetricsSystem;
 import org.hyperledger.besu.plugin.services.metrics.Counter;
@@ -72,6 +73,7 @@ import tech.pegasys.teku.validator.api.PublishSignedExecutionPayloadResult;
 import tech.pegasys.teku.validator.api.SendSignedBlockResult;
 import tech.pegasys.teku.validator.api.SubmitDataError;
 import tech.pegasys.teku.validator.api.ValidatorApiChannel;
+import tech.pegasys.teku.xmss.XmssPublicKey;
 
 public class MetricRecordingValidatorApiChannel implements ValidatorApiChannel {
 
@@ -109,10 +111,26 @@ public class MetricRecordingValidatorApiChannel implements ValidatorApiChannel {
   }
 
   @Override
+  public SafeFuture<Optional<Map<XmssPublicKey, Integer>>> getValidatorIndicesByXmssKey(
+      final Collection<XmssPublicKey> publicKeys) {
+    return countOptionalDataRequest(
+        delegate.getValidatorIndicesByXmssKey(publicKeys),
+        BeaconNodeRequestLabels.GET_VALIDATOR_INDICES_METHOD);
+  }
+
+  @Override
   public SafeFuture<Optional<Map<BLSPublicKey, StateValidatorData>>> getValidatorStatuses(
       final Collection<BLSPublicKey> validatorIdentifiers) {
     return countOptionalDataRequest(
         delegate.getValidatorStatuses(validatorIdentifiers),
+        BeaconNodeRequestLabels.GET_VALIDATOR_STATUSES_METHOD);
+  }
+
+  @Override
+  public SafeFuture<Optional<Map<XmssPublicKey, StateValidatorData>>> getValidatorStatusesByXmssKey(
+      final Collection<XmssPublicKey> publicKeys) {
+    return countOptionalDataRequest(
+        delegate.getValidatorStatusesByXmssKey(publicKeys),
         BeaconNodeRequestLabels.GET_VALIDATOR_STATUSES_METHOD);
   }
 
@@ -163,6 +181,18 @@ public class MetricRecordingValidatorApiChannel implements ValidatorApiChannel {
       final Optional<BuilderConfig> builderConfig) {
     return countOptionalDataRequest(
         delegate.createUnsignedBlock(slot, randaoReveal, graffiti, includePayload, builderConfig),
+        BeaconNodeRequestLabels.CREATE_UNSIGNED_BLOCK_METHOD);
+  }
+
+  @Override
+  public SafeFuture<Optional<BlockContainerAndMetaData>> createUnsignedPqBlock(
+      final UInt64 slot,
+      final List<Bytes> vrfProof,
+      final Optional<Bytes32> graffiti,
+      final boolean includePayload,
+      final Optional<BuilderConfig> builderConfig) {
+    return countOptionalDataRequest(
+        delegate.createUnsignedPqBlock(slot, vrfProof, graffiti, includePayload, builderConfig),
         BeaconNodeRequestLabels.CREATE_UNSIGNED_BLOCK_METHOD);
   }
 

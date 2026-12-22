@@ -34,10 +34,11 @@ import tech.pegasys.teku.infrastructure.bytes.Bytes4;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.config.SpecConfig;
 import tech.pegasys.teku.spec.config.SpecConfigAndParent;
-import tech.pegasys.teku.spec.config.SpecConfigHeze;
 import tech.pegasys.teku.spec.config.SpecConfigPhase0;
+import tech.pegasys.teku.spec.config.SpecConfigPq;
 import tech.pegasys.teku.spec.logic.common.statetransition.blockvalidator.BatchSignatureVerifier;
 import tech.pegasys.teku.spec.logic.common.statetransition.blockvalidator.BatchSignatureVerifierImpl;
+import tech.pegasys.teku.xmss.XmssSignatureVerifier;
 
 @SuppressWarnings({"UnusedReturnValue", "unused"})
 public class SpecConfigBuilder {
@@ -147,6 +148,7 @@ public class SpecConfigBuilder {
   private final FuluBuilder fuluBuilder = new FuluBuilder();
   private final GloasBuilder gloasBuilder = new GloasBuilder();
   private final HezeBuilder hezeBuilder = new HezeBuilder();
+  private final PqBuilder pqBuilder = new PqBuilder();
 
   // Forks
   private Bytes4 altairForkVersion;
@@ -157,6 +159,7 @@ public class SpecConfigBuilder {
   private Bytes4 fuluForkVersion;
   private Bytes4 gloasForkVersion;
   private Bytes4 hezeForkVersion;
+  private Bytes4 pqForkVersion;
   private UInt64 altairForkEpoch = FAR_FUTURE_EPOCH;
   private UInt64 bellatrixForkEpoch = FAR_FUTURE_EPOCH;
   private UInt64 capellaForkEpoch = FAR_FUTURE_EPOCH;
@@ -165,17 +168,19 @@ public class SpecConfigBuilder {
   private UInt64 fuluForkEpoch = FAR_FUTURE_EPOCH;
   private UInt64 gloasForkEpoch = FAR_FUTURE_EPOCH;
   private UInt64 hezeForkEpoch = FAR_FUTURE_EPOCH;
+  private UInt64 pqForkEpoch = FAR_FUTURE_EPOCH;
 
   private BLSSignatureVerifier blsSignatureVerifier = BLSSignatureVerifier.SIMPLE;
   private Supplier<BatchSignatureVerifier> batchSignatureVerifierSupplier =
       BatchSignatureVerifierImpl::new;
+  private XmssSignatureVerifier xmssSignatureVerifier = XmssSignatureVerifier.LEAN_XMSS;
 
   private UInt64 maxPerEpochActivationExitChurnLimit = UInt64.valueOf(256000000000L);
 
   // Ephemery-specific optional field
   private UInt64 ephemeryResetPeriod;
 
-  private final BuilderChain<SpecConfig, SpecConfigHeze> builderChain =
+  private final BuilderChain<SpecConfig, SpecConfigPq> builderChain =
       BuilderChain.create(altairBuilder)
           .appendBuilder(bellatrixBuilder)
           .appendBuilder(capellaBuilder)
@@ -183,9 +188,10 @@ public class SpecConfigBuilder {
           .appendBuilder(electraBuilder)
           .appendBuilder(fuluBuilder)
           .appendBuilder(gloasBuilder)
-          .appendBuilder(hezeBuilder);
+          .appendBuilder(hezeBuilder)
+          .appendBuilder(pqBuilder);
 
-  public SpecConfigAndParent<SpecConfigHeze> build() {
+  public SpecConfigAndParent<SpecConfigPq> build() {
     builderChain.addOverridableItemsToRawConfig(
         (key, value) -> {
           if (value != null) {
@@ -333,6 +339,7 @@ public class SpecConfigBuilder {
                 proposerReorgCutoffBps,
                 blsSignatureVerifier,
                 batchSignatureVerifierSupplier,
+                xmssSignatureVerifier,
                 altairForkVersion,
                 altairForkEpoch,
                 bellatrixForkVersion,
@@ -349,6 +356,8 @@ public class SpecConfigBuilder {
                 gloasForkEpoch,
                 hezeForkVersion,
                 hezeForkEpoch,
+                pqForkVersion,
+                pqForkEpoch,
                 Optional.ofNullable(ephemeryResetPeriod)));
 
     return builderChain.build(config);
@@ -439,10 +448,13 @@ public class SpecConfigBuilder {
     constants.put("gloasForkEpoch", gloasForkEpoch);
     constants.put("hezeForkVersion", hezeForkVersion);
     constants.put("hezeForkEpoch", hezeForkEpoch);
+    constants.put("pqForkVersion", pqForkVersion);
+    constants.put("pqForkEpoch", pqForkEpoch);
     return constants;
   }
 
   private void applyForkVersions() {
+    pullUnscheduledForksToPq();
     // update raw config if epochs and fork versions are known
     // if they're not known, they'll result in a validation error (expected)
     if (altairForkEpoch.equals(FAR_FUTURE_EPOCH) && altairForkVersion == null) {
@@ -469,6 +481,9 @@ public class SpecConfigBuilder {
     if (hezeForkEpoch.equals(FAR_FUTURE_EPOCH) && hezeForkVersion == null) {
       hezeForkVersion = SpecBuilderUtil.PLACEHOLDER_FORK_VERSION;
     }
+    if (pqForkEpoch.equals(FAR_FUTURE_EPOCH) && pqForkVersion == null) {
+      pqForkVersion = SpecBuilderUtil.PLACEHOLDER_FORK_VERSION;
+    }
 
     // ensure raw config is accurate
     rawConfig.put("ALTAIR_FORK_EPOCH", altairForkEpoch);
@@ -479,6 +494,7 @@ public class SpecConfigBuilder {
     rawConfig.put("FULU_FORK_EPOCH", fuluForkEpoch);
     rawConfig.put("GLOAS_FORK_EPOCH", gloasForkEpoch);
     rawConfig.put("HEZE_FORK_EPOCH", hezeForkEpoch);
+    rawConfig.put("PQ_FORK_EPOCH", pqForkEpoch);
 
     rawConfig.put("ALTAIR_FORK_VERSION", altairForkVersion);
     rawConfig.put("BELLATRIX_FORK_VERSION", bellatrixForkVersion);
@@ -488,6 +504,7 @@ public class SpecConfigBuilder {
     rawConfig.put("FULU_FORK_VERSION", fuluForkVersion);
     rawConfig.put("GLOAS_FORK_VERSION", gloasForkVersion);
     rawConfig.put("HEZE_FORK_VERSION", hezeForkVersion);
+    rawConfig.put("PQ_FORK_VERSION", pqForkVersion);
 
     // tell the fork builders their fork epoch
     altairBuilder.setForkEpoch(altairForkEpoch);
@@ -498,6 +515,26 @@ public class SpecConfigBuilder {
     fuluBuilder.setForkEpoch(fuluForkEpoch);
     gloasBuilder.setForkEpoch(gloasForkEpoch);
     hezeBuilder.setForkEpoch(hezeForkEpoch);
+    pqBuilder.setForkEpoch(pqForkEpoch);
+  }
+
+  // A fork left in the far future while PQ is scheduled starts with PQ
+  private void pullUnscheduledForksToPq() {
+    if (pqForkEpoch.equals(FAR_FUTURE_EPOCH)) {
+      return;
+    }
+    altairForkEpoch = pulledToPq(altairForkEpoch);
+    bellatrixForkEpoch = pulledToPq(bellatrixForkEpoch);
+    capellaForkEpoch = pulledToPq(capellaForkEpoch);
+    denebForkEpoch = pulledToPq(denebForkEpoch);
+    electraForkEpoch = pulledToPq(electraForkEpoch);
+    fuluForkEpoch = pulledToPq(fuluForkEpoch);
+    gloasForkEpoch = pulledToPq(gloasForkEpoch);
+    hezeForkEpoch = pulledToPq(hezeForkEpoch);
+  }
+
+  private UInt64 pulledToPq(final UInt64 forkEpoch) {
+    return forkEpoch.equals(FAR_FUTURE_EPOCH) ? pqForkEpoch : forkEpoch;
   }
 
   private void validate() {
@@ -728,6 +765,18 @@ public class SpecConfigBuilder {
   public SpecConfigBuilder hezeForkEpoch(final UInt64 hezeForkEpoch) {
     checkNotNull(hezeForkEpoch);
     this.hezeForkEpoch = hezeForkEpoch;
+    return this;
+  }
+
+  public SpecConfigBuilder pqForkVersion(final Bytes4 pqForkVersion) {
+    checkNotNull(pqForkVersion);
+    this.pqForkVersion = pqForkVersion;
+    return this;
+  }
+
+  public SpecConfigBuilder pqForkEpoch(final UInt64 pqForkEpoch) {
+    checkNotNull(pqForkEpoch);
+    this.pqForkEpoch = pqForkEpoch;
     return this;
   }
 
@@ -1035,6 +1084,12 @@ public class SpecConfigBuilder {
     return this;
   }
 
+  public SpecConfigBuilder xmssSignatureVerifier(
+      final XmssSignatureVerifier xmssSignatureVerifier) {
+    this.xmssSignatureVerifier = xmssSignatureVerifier;
+    return this;
+  }
+
   public SpecConfigBuilder batchSignatureVerifierSupplier(
       final Supplier<BatchSignatureVerifier> batchSignatureVerifierSupplier) {
     this.batchSignatureVerifierSupplier = batchSignatureVerifierSupplier;
@@ -1078,6 +1133,11 @@ public class SpecConfigBuilder {
 
   public SpecConfigBuilder hezeBuilder(final Consumer<HezeBuilder> consumer) {
     builderChain.withBuilder(HezeBuilder.class, consumer);
+    return this;
+  }
+
+  public SpecConfigBuilder pqBuilder(final Consumer<PqBuilder> consumer) {
+    builderChain.withBuilder(PqBuilder.class, consumer);
     return this;
   }
 

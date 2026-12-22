@@ -52,6 +52,7 @@ import tech.pegasys.teku.spec.config.builder.ElectraBuilder;
 import tech.pegasys.teku.spec.config.builder.FuluBuilder;
 import tech.pegasys.teku.spec.config.builder.GloasBuilder;
 import tech.pegasys.teku.spec.config.builder.HezeBuilder;
+import tech.pegasys.teku.spec.config.builder.PqBuilder;
 import tech.pegasys.teku.spec.config.builder.SpecConfigBuilder;
 
 public class SpecConfigReader {
@@ -69,6 +70,14 @@ public class SpecConfigReader {
           "EIP6110_FORK_EPOCH",
           "WHISK_FORK_VERSION",
           "WHISK_FORK_EPOCH",
+          // FOCIL (EIP-7805), declined for Hegota: Teku no longer implements it
+          "EIP7805_FORK_VERSION",
+          "EIP7805_FORK_EPOCH",
+          "INCLUSION_LIST_DUE_BPS",
+          "MAX_REQUEST_INCLUSION_LIST",
+          "MIN_SLOTS_FOR_INCLUSION_LISTS_REQUESTS",
+          "MAX_TRANSACTIONS_BYTES_PER_INCLUSION_LIST",
+          "INCLUSION_LIST_COMMITTEE_SIZE",
           // Old merge config item which is no longer used, ignore for backwards compatibility
           "TRANSITION_TOTAL_DIFFICULTY",
           // Deprecated fields
@@ -247,6 +256,16 @@ public class SpecConfigReader {
               final String constantKey = camelToSnakeCase(setter.getName());
               final Object rawValue = unprocessedConfig.get(constantKey);
               invokeSetter(setter, configBuilder::hezeBuilder, constantKey, rawValue);
+              unprocessedConfig.remove(constantKey);
+            });
+
+    // Process pq config
+    streamConfigSetters(PqBuilder.class)
+        .forEach(
+            setter -> {
+              final String constantKey = camelToSnakeCase(setter.getName());
+              final Object rawValue = unprocessedConfig.get(constantKey);
+              invokeSetter(setter, configBuilder::pqBuilder, constantKey, rawValue);
               unprocessedConfig.remove(constantKey);
             });
 

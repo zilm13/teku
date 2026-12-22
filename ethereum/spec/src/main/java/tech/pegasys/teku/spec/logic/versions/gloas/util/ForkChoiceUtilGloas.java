@@ -20,6 +20,7 @@ import static tech.pegasys.teku.spec.datastructures.forkchoice.ForkChoicePayload
 import com.google.common.base.Suppliers;
 import it.unimi.dsi.fastutil.ints.IntList;
 import java.util.Optional;
+import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -472,6 +473,7 @@ public class ForkChoiceUtilGloas extends ForkChoiceUtilFulu {
     // TODO-GLOAS: we could optimize this by tracking a cumulative equivocating weight per slot,
     //  so we can lookup this fast without recompute the sum all the time.
 
+    final IntPredicate isForkChoiceVoter = getForkChoiceVoters(justifiedState);
     long equivocatingWeight = 0;
     for (UInt64 index = UInt64.ZERO;
         index.isLessThan(committeesPerSlot);
@@ -479,13 +481,18 @@ public class ForkChoiceUtilGloas extends ForkChoiceUtilFulu {
       final IntList committee = beaconStateAccessors.getBeaconCommittee(headState, headSlot, index);
       for (final int validatorIndex : committee) {
         final VoteTracker vote = store.getVote(UInt64.valueOf(validatorIndex));
-        if (vote.isEquivocating()) {
+        if (vote.isEquivocating() && isForkChoiceVoter.test(validatorIndex)) {
           equivocatingWeight +=
               justifiedState.getValidators().get(validatorIndex).getEffectiveBalance().longValue();
         }
       }
     }
     return UInt64.valueOf(equivocatingWeight);
+  }
+
+  /** The validators whose votes fork choice counts: all of them, until PQ counts only its core. */
+  protected IntPredicate getForkChoiceVoters(final BeaconState justifiedState) {
+    return __ -> true;
   }
 
   /**
@@ -577,8 +584,12 @@ public class ForkChoiceUtilGloas extends ForkChoiceUtilFulu {
 
   @Override
   public ForkChoiceNode getProposerHead(
-      final ForkChoiceReorgContext context, final ForkChoiceNode headNode, final UInt64 slot) {
-    final ForkChoiceNode proposerHead = super.getProposerHead(context, headNode, slot);
+      final ForkChoiceReorgContext context,
+      final ForkChoiceNode headNode,
+      final UInt64 slot,
+      final UInt64 currentTimeMillis) {
+    final ForkChoiceNode proposerHead =
+        super.getProposerHead(context, headNode, slot, currentTimeMillis);
 
     if (proposerHead.payloadStatus() == PAYLOAD_STATUS_PENDING) {
       // we reorged first GLOAS block, returning as is

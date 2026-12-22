@@ -49,7 +49,7 @@ public class StateValidatorDataBuilder {
               StateValidatorDataBuilder::status)
           .withField(
               "validator",
-              Validator.SSZ_SCHEMA.getJsonTypeDefinition(),
+              ValidatorTypeDefinition.VALIDATOR_TYPE,
               StateValidatorData::getValidator,
               StateValidatorDataBuilder::validator)
           .build();

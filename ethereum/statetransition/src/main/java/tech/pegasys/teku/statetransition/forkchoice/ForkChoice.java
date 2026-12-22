@@ -28,7 +28,9 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.tuweni.bytes.Bytes32;
@@ -46,6 +48,7 @@ import tech.pegasys.teku.infrastructure.exceptions.ExceptionUtil;
 import tech.pegasys.teku.infrastructure.exceptions.FatalServiceFailureException;
 import tech.pegasys.teku.infrastructure.metrics.TekuMetricCategory;
 import tech.pegasys.teku.infrastructure.subscribers.Subscribers;
+import tech.pegasys.teku.infrastructure.time.TimeProvider;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.Spec;
 import tech.pegasys.teku.spec.cache.CapturingIndexedAttestationCache;
@@ -81,6 +84,7 @@ import tech.pegasys.teku.spec.executionlayer.PayloadStatus;
 import tech.pegasys.teku.spec.logic.common.execution.ExecutionPayloadVerificationException;
 import tech.pegasys.teku.spec.logic.common.execution.ExecutionPayloadVerifier;
 import tech.pegasys.teku.spec.logic.common.statetransition.availability.AvailabilityChecker;
+import tech.pegasys.teku.spec.logic.common.statetransition.availability.AvailabilityValidationResult;
 import tech.pegasys.teku.spec.logic.common.statetransition.availability.DataAndValidationResult;
 import tech.pegasys.teku.spec.logic.common.statetransition.exceptions.StateTransitionException;
 import tech.pegasys.teku.spec.logic.common.statetransition.results.BlockImportResult;
@@ -88,10 +92,13 @@ import tech.pegasys.teku.spec.logic.common.statetransition.results.BlockImportRe
 import tech.pegasys.teku.spec.logic.common.statetransition.results.ExecutionPayloadImportResult;
 import tech.pegasys.teku.spec.logic.common.util.AsyncBLSSignatureVerifier;
 import tech.pegasys.teku.spec.logic.common.util.ForkChoiceUtil;
+import tech.pegasys.teku.spec.logic.versions.pq.block.AttestationSignaturePhase;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitionsGloas;
 import tech.pegasys.teku.statetransition.attestation.DeferredAttestations;
 import tech.pegasys.teku.statetransition.attestation.VoteUpdates;
 import tech.pegasys.teku.statetransition.block.BlockImportPerformance;
+import tech.pegasys.teku.statetransition.cl.measurement.ClMeasurement;
+import tech.pegasys.teku.statetransition.cl.measurement.OrbitMeasurement;
 import tech.pegasys.teku.statetransition.execution.ReceivedExecutionPayloadEventsChannel;
 import tech.pegasys.teku.statetransition.forkchoice.fastconfirmation.FastConfirmationTracker;
 import tech.pegasys.teku.statetransition.forkchoice.fastconfirmation.ForkChoiceFastConfirmation;
@@ -122,6 +129,7 @@ public class ForkChoice implements ForkChoiceUpdatedResultSubscriber {
   private static final Logger LOG = LogManager.getLogger();
 
   private final Spec spec;
+  private final TimeProvider timeProvider;
   private final EventThread forkChoiceExecutor;
   private final ForkChoiceStateProvider forkChoiceStateProvider;
   private final RecentChainData recentChainData;
@@ -148,6 +156,7 @@ public class ForkChoice implements ForkChoiceUpdatedResultSubscriber {
 
   public ForkChoice(
       final Spec spec,
+      final TimeProvider timeProvider,
       final EventThread forkChoiceExecutor,
       final RecentChainData recentChainData,
       final ForkChoiceNotifier forkChoiceNotifier,
@@ -161,6 +170,7 @@ public class ForkChoice implements ForkChoiceUpdatedResultSubscriber {
       final MetricsSystem metricsSystem,
       final AsyncBLSSignatureVerifier signatureVerifier) {
     this.spec = spec;
+    this.timeProvider = timeProvider;
     this.forkChoiceExecutor = forkChoiceExecutor;
     this.forkChoiceStateProvider = forkChoiceStateProvider;
     this.recentChainData = recentChainData;
@@ -191,6 +201,7 @@ public class ForkChoice implements ForkChoiceUpdatedResultSubscriber {
   @VisibleForTesting
   public ForkChoice(
       final Spec spec,
+      final TimeProvider timeProvider,
       final EventThread forkChoiceExecutor,
       final RecentChainData recentChainData,
       final ForkChoiceNotifier forkChoiceNotifier,
@@ -198,6 +209,7 @@ public class ForkChoice implements ForkChoiceUpdatedResultSubscriber {
       final MetricsSystem metricsSystem) {
     this(
         spec,
+        timeProvider,
         forkChoiceExecutor,
         recentChainData,
         forkChoiceNotifier,
@@ -359,7 +371,8 @@ public class ForkChoice implements ForkChoiceUpdatedResultSubscriber {
   private SafeFuture<ValidatedAttestation> validateAttestation(
       final ValidatableAttestation attestation) {
     // Starting validation doesn't throw: any error only fails this attestation
-    return SafeFuture.of(() -> attestationStateSelector.getStateToValidate(attestation.getData()))
+    return SafeFuture.of(
+            () -> attestationStateSelector.getStateForForkChoice(attestation.getData()))
         .thenCompose(
             maybeState ->
                 spec.validateAttestationAsync(
@@ -710,10 +723,12 @@ public class ForkChoice implements ForkChoiceUpdatedResultSubscriber {
 
     final ForkChoicePayloadExecutor payloadExecutor =
         ForkChoicePayloadExecutor.create(spec, recentChainData, block, executionLayer);
+    final OrbitMeasurement.Verification verification = OrbitMeasurement.verification(block);
     final BlockImportResult preconditionCheckResult =
         forkChoiceUtil.checkOnBlockConditions(
             block, blockSlotState.get(), recentChainData.getStore());
     if (!preconditionCheckResult.isSuccessful()) {
+      verification.close();
       reportInvalidBlock(block, preconditionCheckResult);
       return SafeFuture.completedFuture(preconditionCheckResult);
     }
@@ -726,19 +741,26 @@ public class ForkChoice implements ForkChoiceUpdatedResultSubscriber {
 
     availabilityChecker.initiateDataAvailabilityCheck();
 
+    final AttestationSignaturePhase.Work<BeaconState, StateTransitionException> processBlock =
+        () ->
+            spec.getBlockProcessor(block.getSlot())
+                .processAndValidateBlock(
+                    block,
+                    blockSlotState.get(),
+                    indexedAttestationCache,
+                    Optional.of(payloadExecutor));
     final BeaconState postState;
     try {
       postState =
-          spec.getBlockProcessor(block.getSlot())
-              .processAndValidateBlock(
-                  block,
-                  blockSlotState.get(),
-                  indexedAttestationCache,
-                  Optional.of(payloadExecutor));
+          verification.isRecording()
+              ? AttestationSignaturePhase.observe(verification, processBlock)
+              : processBlock.run();
     } catch (final StateTransitionException e) {
       final BlockImportResult result = BlockImportResult.failedStateTransition(e);
       reportInvalidBlock(block, result);
       return SafeFuture.completedFuture(result);
+    } finally {
+      verification.close();
     }
     blockImportPerformance.ifPresent(BlockImportPerformance::postStateCreated);
 
@@ -754,7 +776,7 @@ public class ForkChoice implements ForkChoiceUpdatedResultSubscriber {
                     // For Fulu, record timeliness at DA completion rather than block body arrival
                     if (forkChoiceUtil.isDataAvailabilityRequiredForTimeliness()) {
                       recentChainData.setBlockTimelinessAfterDataAvailability(
-                          block, recentChainData.getStore().getTimeInMillis());
+                          block, timeProvider.getTimeInMillis());
                     }
                   }
                 });
@@ -778,15 +800,18 @@ public class ForkChoice implements ForkChoiceUpdatedResultSubscriber {
               return payloadValidationFuture.thenCombineAsync(
                   dataAndValidationResultSafeFuture,
                   (payloadResult, dataAndValidationResult) ->
-                      importBlockAndState(
+                      measureBlockImport(
                           block,
-                          blockSlotState.get(),
-                          blockImportPerformance,
-                          forkChoiceUtil,
-                          indexedAttestationCache,
-                          postState,
-                          payloadResult,
-                          dataAndValidationResult),
+                          () ->
+                              importBlockAndState(
+                                  block,
+                                  blockSlotState.get(),
+                                  blockImportPerformance,
+                                  forkChoiceUtil,
+                                  indexedAttestationCache,
+                                  postState,
+                                  payloadResult,
+                                  dataAndValidationResult)),
                   forkChoiceExecutor);
             });
   }
@@ -839,21 +864,95 @@ public class ForkChoice implements ForkChoiceUpdatedResultSubscriber {
             .getAndLogAvailabilityCheckResult(LOG)
             .thenPeek(
                 dataAndValidationResult -> {
+                  measureDataAvailability(signedEnvelope, dataAndValidationResult);
                   if (dataAndValidationResult.isSuccess()) {
                     // notify the execution payload is available
                     receivedExecutionPayloadEventsChannelPublisher.ifPresent(
                         publisher -> publisher.onExecutionPayloadAvailable(signedEnvelope));
                   }
-                });
+                })
+            .whenException(
+                error ->
+                    ClMeasurement.envelopeDataAvailability(
+                        signedEnvelope,
+                        isCancellation(error) ? "cancelled" : "error",
+                        isCancellation(error) ? "cancelled" : "other"));
 
     return payloadExecutor
         .getExecutionResult()
         .thenCombineAsync(
             dataAndValidationResultFuture,
             (payloadResult, dataAndValidationResult) ->
-                importExecutionPayload(
-                    signedEnvelope, forkChoiceUtil, payloadResult, dataAndValidationResult),
+                measureEnvelopeImport(
+                    signedEnvelope,
+                    () ->
+                        importExecutionPayload(
+                            signedEnvelope,
+                            forkChoiceUtil,
+                            payloadResult,
+                            dataAndValidationResult)),
             forkChoiceExecutor);
+  }
+
+  /**
+   * Imports a block, recording a failed import for the CL object telemetry. A successful one is
+   * recorded where its store transaction commits.
+   */
+  private static BlockImportResult measureBlockImport(
+      final SignedBeaconBlock block, final Supplier<BlockImportResult> importer) {
+    final BlockImportResult result;
+    try {
+      result = importer.get();
+    } catch (final RuntimeException e) {
+      ClMeasurement.blockImportFailed(block, "other");
+      throw e;
+    }
+    if (!result.isSuccessful()) {
+      ClMeasurement.blockImportFailed(
+          block, ClMeasurement.importFailureReason(result.getFailureReason()));
+    }
+    return result;
+  }
+
+  /**
+   * Imports an envelope, recording a failed import for the CL object telemetry. A successful one is
+   * recorded where its store transaction commits.
+   */
+  private static ExecutionPayloadImportResult measureEnvelopeImport(
+      final SignedExecutionPayloadEnvelope envelope,
+      final Supplier<ExecutionPayloadImportResult> importer) {
+    final ExecutionPayloadImportResult result;
+    try {
+      result = importer.get();
+    } catch (final RuntimeException e) {
+      ClMeasurement.envelopeImportFailed(envelope, "other");
+      throw e;
+    }
+    if (!result.isSuccessful()) {
+      ClMeasurement.envelopeImportFailed(
+          envelope, ClMeasurement.importFailureReason(result.getFailureReason()));
+    }
+    return result;
+  }
+
+  /** Records the envelope's data availability decision for the CL object telemetry. */
+  private static void measureDataAvailability(
+      final SignedExecutionPayloadEnvelope envelope, final DataAndValidationResult<?> result) {
+    if (result.isSuccess()) {
+      ClMeasurement.envelopeDataAvailability(envelope, "success", "none");
+    } else if (result.cause().map(ForkChoice::isCancellation).orElse(false)) {
+      ClMeasurement.envelopeDataAvailability(envelope, "cancelled", "cancelled");
+    } else if (result.validationResult() == AvailabilityValidationResult.NOT_AVAILABLE) {
+      ClMeasurement.envelopeDataAvailability(envelope, "error", "timeout");
+    } else if (result.validationResult() == AvailabilityValidationResult.INVALID) {
+      ClMeasurement.envelopeDataAvailability(envelope, "error", "invalid_object");
+    } else {
+      ClMeasurement.envelopeDataAvailability(envelope, "error", "other");
+    }
+  }
+
+  private static boolean isCancellation(final Throwable error) {
+    return ExceptionUtil.hasCause(error, CancellationException.class);
   }
 
   private BlockImportResult importBlockAndState(
@@ -941,14 +1040,15 @@ public class ForkChoice implements ForkChoiceUpdatedResultSubscriber {
         blobSidecars,
         earliestBlobSidecarsSlot);
 
-    // Record only successful imports using the same store time as the boost decision
-    recentChainData.setBlockTimelinessAtImport(block, transaction.getTimeInMillis());
+    // Use live import time for deadlines without advancing the fork-choice store.
+    final UInt64 importTimeMillis = timeProvider.getTimeInMillis();
+    recentChainData.setBlockTimelinessAtImport(block, importTimeMillis);
     final boolean shouldUpdateProposerBoostRoot =
         preImportHead
             .filter(
                 forkChoiceNode ->
                     shouldUpdateProposerBoostRoot(
-                        block, forkChoiceNode, forkChoiceStrategy, transaction))
+                        block, forkChoiceNode, forkChoiceStrategy, transaction, importTimeMillis))
             .isPresent();
     if (shouldUpdateProposerBoostRoot) {
       transaction.setProposerBoostRoot(block.getRoot());
@@ -958,6 +1058,7 @@ public class ForkChoice implements ForkChoiceUpdatedResultSubscriber {
     // Note: not using thenRun here because we want to ensure each step is on the event thread
     transaction.commit().join();
     blockImportPerformance.ifPresent(BlockImportPerformance::transactionCommitted);
+    ClMeasurement.blockImported(block);
     // Invalid payload statuses returned above, so the direct-invalid flag is irrelevant here.
     // Gloas skips this on_block notification entirely.
     if (forkChoiceUtil.shouldNotifyForkChoiceUpdatedOnBlock()) {
@@ -1043,6 +1144,7 @@ public class ForkChoice implements ForkChoiceUpdatedResultSubscriber {
 
     // Note: not using thenRun here because we want to ensure each step is on the event thread
     transaction.commit().join();
+    ClMeasurement.envelopeImported(signedEnvelope);
 
     final ForkChoiceStrategy forkChoiceStrategy = getForkChoiceStrategy();
 
@@ -1060,14 +1162,19 @@ public class ForkChoice implements ForkChoiceUpdatedResultSubscriber {
       final SignedBeaconBlock block,
       final ForkChoiceNode preImportHead,
       final ForkChoiceStrategy forkChoiceStrategy,
-      final StoreTransaction transaction) {
+      final StoreTransaction transaction,
+      final UInt64 importTimeMillis) {
     // is_first_block
     if (transaction.getProposerBoostRoot().isPresent()) {
       return false;
     }
     // is_current_slot
     final UInt64 currentSlot = spec.getCurrentSlot(transaction);
-    if (!block.getSlot().equals(currentSlot)) {
+    final UInt64 liveCurrentSlot =
+        spec.getCurrentSlotFromTimeMillis(importTimeMillis, transaction.getGenesisTimeMillis());
+    // The store may lead live time after an early production tick, but must not boost a block
+    // whose slot live time has already passed, even if Fulu recorded timely DA earlier.
+    if (!block.getSlot().equals(currentSlot) || liveCurrentSlot.isGreaterThan(block.getSlot())) {
       return false;
     }
     // is_timely
@@ -1458,13 +1565,16 @@ public class ForkChoice implements ForkChoiceUpdatedResultSubscriber {
 
   SafeFuture<ChainHead> prepareForBlockProduction(
       final UInt64 slot, final BlockProductionPerformance blockProductionPerformance) {
-    if (slot.isLessThan(recentChainData.getCurrentSlot().orElseThrow())) {
+    final UInt64 currentTime = timeProvider.getTimeInMillis();
+    final UInt64 currentSlot =
+        spec.getCurrentSlotFromTimeMillis(currentTime, recentChainData.getGenesisTimeMillis());
+    if (slot.isLessThan(recentChainData.getCurrentSlot().orElseThrow())
+        || slot.isLessThan(currentSlot)) {
       return SafeFuture.failedFuture(
           new IllegalArgumentException("Cannot prepare block production for past slot " + slot));
     }
     final UInt64 slotStartTimeMillis =
         spec.computeTimeMillisAtSlot(slot, recentChainData.getGenesisTimeMillis());
-    final UInt64 currentTime = recentChainData.getStore().getTimeInMillis();
     // We haven't yet transitioned into this slot but will do very soon, so make it happen now
     if (!currentTime
         .plus(BLOCK_CREATION_TOLERANCE_MS)
@@ -1591,7 +1701,8 @@ public class ForkChoice implements ForkChoiceUpdatedResultSubscriber {
     }
     final Bytes32 canonicalRoot = canonicalHead.getRoot();
     final ForkChoiceNode proposerHead =
-        recentChainData.getProposerHead(canonicalHead.getForkChoiceNode(), slot);
+        recentChainData.getProposerHead(
+            canonicalHead.getForkChoiceNode(), slot, timeProvider.getTimeInMillis());
     if (proposerHead.equals(canonicalHead.getForkChoiceNode())) {
       return Optional.empty();
     }

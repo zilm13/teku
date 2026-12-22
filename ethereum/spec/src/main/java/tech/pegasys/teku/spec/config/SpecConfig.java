@@ -23,6 +23,7 @@ import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.SpecMilestone;
 import tech.pegasys.teku.spec.config.builder.SpecConfigBuilder;
 import tech.pegasys.teku.spec.logic.common.statetransition.blockvalidator.BatchSignatureVerifier;
+import tech.pegasys.teku.xmss.XmssSignatureVerifier;
 
 public interface SpecConfig extends NetworkingSpecConfig {
   // Non-configurable constants
@@ -77,6 +78,10 @@ public interface SpecConfig extends NetworkingSpecConfig {
   Bytes4 getHezeForkVersion();
 
   UInt64 getHezeForkEpoch();
+
+  Bytes4 getPqForkVersion();
+
+  UInt64 getPqForkEpoch();
 
   // Config: Time parameters
   int getSecondsPerSlot();
@@ -248,9 +253,16 @@ public interface SpecConfig extends NetworkingSpecConfig {
     return Optional.empty();
   }
 
+  default Optional<SpecConfigPq> toVersionPq() {
+    return Optional.empty();
+  }
+
   SpecMilestone getMilestone();
 
   BLSSignatureVerifier getBLSSignatureVerifier();
+
+  /** How XMSS signatures are checked, on the milestones that sign with XMSS. */
+  XmssSignatureVerifier getXmssSignatureVerifier();
 
   BatchSignatureVerifier createBatchSignatureVerifier();
 }

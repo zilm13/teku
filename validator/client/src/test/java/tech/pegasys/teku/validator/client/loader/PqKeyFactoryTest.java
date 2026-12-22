@@ -1,0 +1,359 @@
+/*
+ * Copyright (c) 2026 Consensys Incorporated. All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with
+ * the License. You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on
+ * an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations under the License.
+ */
+
+package tech.pegasys.teku.validator.client.loader;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static tech.pegasys.teku.infrastructure.async.SafeFutureAssert.safeJoin;
+import static tech.pegasys.teku.infrastructure.async.SyncAsyncRunner.SYNC_RUNNER;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import org.apache.tuweni.bytes.Bytes;
+import org.apache.tuweni.bytes.MutableBytes;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import tech.pegasys.teku.bls.BLSKeyPair;
+import tech.pegasys.teku.bls.BLSPublicKey;
+import tech.pegasys.teku.bls.keystore.pq.PqValidatorSeeds;
+import tech.pegasys.teku.infrastructure.async.SafeFuture;
+import tech.pegasys.teku.infrastructure.io.SyncDataAccessor;
+import tech.pegasys.teku.infrastructure.unsigned.UInt64;
+import tech.pegasys.teku.spec.Spec;
+import tech.pegasys.teku.spec.TestSpecFactory;
+import tech.pegasys.teku.spec.datastructures.interop.MockStartValidatorKeyPairFactory;
+import tech.pegasys.teku.spec.datastructures.operations.AttestationData;
+import tech.pegasys.teku.spec.datastructures.state.ForkInfo;
+import tech.pegasys.teku.spec.signatures.SigningRootUtil;
+import tech.pegasys.teku.spec.signatures.SlashingProtector;
+import tech.pegasys.teku.spec.signatures.xmss.LocalXmssLeafCounters;
+import tech.pegasys.teku.spec.signatures.xmss.PqDerivedKeys;
+import tech.pegasys.teku.spec.signatures.xmss.PqKeyRange;
+import tech.pegasys.teku.spec.signatures.xmss.PqKeyRanges;
+import tech.pegasys.teku.spec.util.DataStructureUtil;
+import tech.pegasys.teku.validator.client.PqValidatorKeys;
+import tech.pegasys.teku.xmss.Vrf;
+import tech.pegasys.teku.xmss.XmssPublicKey;
+import tech.pegasys.teku.xmss.XmssSignature;
+import tech.pegasys.teku.xmss.XmssSignatureVerifier;
+import tech.pegasys.teku.xmss.XmssSigningKey;
+
+/** A validator's PQ keys come from its BLS key, as the devnet's genesis derives them. */
+class PqKeyFactoryTest {
+  private final Spec spec = TestSpecFactory.createMinimalPq();
+  private final DataStructureUtil dataStructureUtil = new DataStructureUtil(spec);
+  private final BLSKeyPair blsKeyPair =
+      new MockStartValidatorKeyPairFactory().generateKeyPairs(0, 1).getFirst();
+  private final BLSPublicKey blsPublicKey = blsKeyPair.getPublicKey();
+  private final PqValidatorSeeds seeds =
+      PqValidatorSeeds.deriveFromBlsSecretKey(blsKeyPair.getSecretKey().toBytes());
+  private final SlashingProtector slashingProtector = mock(SlashingProtector.class);
+
+  @TempDir Path slashingProtectionDir;
+  @TempDir Path cacheDir;
+  @TempDir Path publishedDir;
+
+  @Test
+  void givesKeysWhosePublicValuesGenesisRegistersAndThatSign() {
+    when(slashingProtector.maySignAttestation(any(), any(), any(), any()))
+        .thenReturn(SafeFuture.completedFuture(true));
+    final PqValidatorKeys keys = factory().create(blsPublicKey, seeds);
+
+    assertThat(keys.xmssSigner().getPublicKey())
+        .isEqualTo(PqDerivedKeys.xmssPublicKey(seeds.xmssSeed(), PqKeyRanges.DEFAULT));
+    final Bytes vrfRoot = PqDerivedKeys.vrfRoot(seeds.vrfSeed(), PqKeyRanges.DEFAULT);
+    assertThat(keys.vrfTree().getRoot()).isEqualTo(vrfRoot);
+    assertThat(Vrf.verify(vrfRoot, UInt64.valueOf(9), keys.computeVrfProof(UInt64.valueOf(9))))
+        .isTrue();
+
+    final AttestationData data = dataStructureUtil.randomAttestationData(UInt64.ONE);
+    final ForkInfo forkInfo = dataStructureUtil.randomForkInfo();
+    final XmssSignature signature = safeJoin(keys.xmssSigner().signAttestationData(data, forkInfo));
+    // Leaf 0 belongs to the key's registration
+    assertThat(signature.getLeafIndex()).isEqualTo(UInt64.ONE);
+    assertThat(
+            XmssSignatureVerifier.LEAN_XMSS.verify(
+                keys.xmssSigner().getPublicKey(),
+                new SigningRootUtil(spec).signingRootForSignAttestationData(data, forkInfo),
+                signature))
+        .isTrue();
+  }
+
+  @Test
+  void loadsTheXmssKeyFromItsCacheOnLaterStarts() throws Exception {
+    final PqValidatorKeys first = factory().create(blsPublicKey, seeds);
+    final Path cache = cacheFile();
+    assertThat(cache).exists();
+
+    final PqValidatorKeys second = factory().create(blsPublicKey, seeds);
+
+    assertThat(second.xmssSigner().getPublicKey()).isEqualTo(first.xmssSigner().getPublicKey());
+    assertThat(Files.readAllBytes(cache)).hasSizeGreaterThan(36);
+  }
+
+  @Test
+  void rebuildsTheXmssKeyWhenItsCacheIsOfAnotherKey() throws Exception {
+    final PqValidatorKeys first = factory().create(blsPublicKey, seeds);
+    final Bytes cache = Bytes.wrap(Files.readAllBytes(cacheFile()));
+    // Another seed's key cannot load from this cache
+    final PqValidatorSeeds otherSeeds =
+        PqValidatorSeeds.deriveFromBlsSecretKey(dataStructureUtil.randomBytes32());
+
+    final PqValidatorKeys other = factory().create(blsPublicKey, otherSeeds);
+
+    assertThat(other.xmssSigner().getPublicKey())
+        .isEqualTo(PqDerivedKeys.xmssPublicKey(otherSeeds.xmssSeed(), PqKeyRanges.DEFAULT))
+        .isNotEqualTo(first.xmssSigner().getPublicKey());
+    assertThat(Bytes.wrap(Files.readAllBytes(cacheFile()))).isNotEqualTo(cache);
+  }
+
+  @Test
+  void buildsTheKeysOverTheConfiguredRangesAndRebuildsTheXmssKeyWhenTheyChange() throws Exception {
+    when(slashingProtector.maySignAttestation(any(), any(), any(), any()))
+        .thenReturn(SafeFuture.completedFuture(true));
+    final PqValidatorKeys first = factory().create(blsPublicKey, seeds);
+    final Bytes cache = Bytes.wrap(Files.readAllBytes(cacheFile()));
+    final PqKeyRanges otherRanges =
+        new PqKeyRanges(PqKeyRange.of(100, 4_195), PqKeyRange.of(5_000, 9_095));
+
+    // The cache is of this seed but over the default leaves
+    final PqValidatorKeys other = factory(otherRanges).create(blsPublicKey, seeds);
+
+    assertThat(other.xmssSigner().getPublicKey())
+        .isEqualTo(PqDerivedKeys.xmssPublicKey(seeds.xmssSeed(), otherRanges))
+        .isNotEqualTo(first.xmssSigner().getPublicKey());
+    assertThat(Bytes.wrap(Files.readAllBytes(cacheFile()))).isNotEqualTo(cache);
+    final Bytes vrfRoot = PqDerivedKeys.vrfRoot(seeds.vrfSeed(), otherRanges);
+    assertThat(other.vrfTree().getRoot()).isEqualTo(vrfRoot);
+    final UInt64 vrfSlot = UInt64.valueOf(5_000);
+    assertThat(Vrf.verify(vrfRoot, vrfSlot, other.computeVrfProof(vrfSlot))).isTrue();
+
+    final AttestationData data = dataStructureUtil.randomAttestationData(UInt64.ONE);
+    final ForkInfo forkInfo = dataStructureUtil.randomForkInfo();
+    final XmssSignature signature =
+        safeJoin(other.xmssSigner().signAttestationData(data, forkInfo));
+    // The first of the key's leaves belongs to its registration
+    assertThat(signature.getLeafIndex()).isEqualTo(UInt64.valueOf(101));
+    assertThat(
+            XmssSignatureVerifier.LEAN_XMSS.verify(
+                other.xmssSigner().getPublicKey(),
+                new SigningRootUtil(spec).signingRootForSignAttestationData(data, forkInfo),
+                signature))
+        .isTrue();
+  }
+
+  @Test
+  void savesTheVrfTreeAndLoadsItOnLaterStarts() throws Exception {
+    final PqValidatorKeys first = factory().create(blsPublicKey, seeds);
+    final Path cache = vrfCacheFile();
+    final Bytes saved = Bytes.wrap(Files.readAllBytes(cache));
+    assertThat(saved.slice(16, Vrf.NODE_SIZE)).isEqualTo(first.vrfTree().getRoot());
+    Files.setLastModifiedTime(cache, OLD_TIME);
+
+    final PqValidatorKeys second = factory().create(blsPublicKey, seeds);
+
+    // Loaded, not derived and saved again
+    assertThat(Files.getLastModifiedTime(cache)).isEqualTo(OLD_TIME);
+    final Bytes vrfRoot = PqDerivedKeys.vrfRoot(seeds.vrfSeed(), PqKeyRanges.DEFAULT);
+    assertThat(second.vrfTree().getRoot()).isEqualTo(vrfRoot);
+    final UInt64 slot = UInt64.valueOf(12_345);
+    assertThat(second.computeVrfProof(slot)).isEqualTo(first.computeVrfProof(slot));
+    assertThat(Vrf.verify(vrfRoot, slot, second.computeVrfProof(slot))).isTrue();
+  }
+
+  @Test
+  void derivesTheVrfTreeAgainWhenItsCacheIsOverOtherSlots() throws Exception {
+    factory().create(blsPublicKey, seeds);
+    Files.setLastModifiedTime(vrfCacheFile(), OLD_TIME);
+    final PqKeyRanges otherRanges = PqKeyRanges.DEFAULT.withVrfSlots(PqKeyRange.of(16, 4_111));
+
+    final PqValidatorKeys other = factory(otherRanges).create(blsPublicKey, seeds);
+
+    final Bytes vrfRoot = PqDerivedKeys.vrfRoot(seeds.vrfSeed(), otherRanges);
+    assertThat(other.vrfTree().getRoot()).isEqualTo(vrfRoot);
+    assertThat(Vrf.verify(vrfRoot, UInt64.valueOf(16), other.computeVrfProof(UInt64.valueOf(16))))
+        .isTrue();
+    assertThat(Files.getLastModifiedTime(vrfCacheFile())).isNotEqualTo(OLD_TIME);
+    assertThat(Bytes.wrap(Files.readAllBytes(vrfCacheFile())).slice(0, 16))
+        .isEqualTo(Bytes.fromHexString("0x10000000000000000f10000000000000"));
+  }
+
+  @Test
+  void derivesTheVrfTreeAgainWhenItsCacheIsOfAnotherSeed() throws Exception {
+    factory().create(blsPublicKey, seeds);
+    final PqValidatorSeeds otherSeeds =
+        PqValidatorSeeds.deriveFromBlsSecretKey(dataStructureUtil.randomBytes32());
+
+    final PqValidatorKeys other = factory().create(blsPublicKey, otherSeeds);
+
+    assertThat(other.vrfTree().getRoot())
+        .isEqualTo(PqDerivedKeys.vrfRoot(otherSeeds.vrfSeed(), PqKeyRanges.DEFAULT));
+  }
+
+  @Test
+  void derivesTheVrfTreeAgainWhenItsCacheIsDamaged() throws Exception {
+    factory().create(blsPublicKey, seeds);
+    final Bytes saved = Bytes.wrap(Files.readAllBytes(vrfCacheFile()));
+    final MutableBytes flipped = saved.mutableCopy();
+    flipped.set(saved.size() - 1, (byte) (saved.get(saved.size() - 1) ^ 1));
+    final Bytes vrfRoot = PqDerivedKeys.vrfRoot(seeds.vrfSeed(), PqKeyRanges.DEFAULT);
+
+    for (final Bytes damaged :
+        List.of(saved.slice(0, 50), saved.slice(0, saved.size() - 1), flipped)) {
+      Files.write(vrfCacheFile(), damaged.toArrayUnsafe());
+
+      final PqValidatorKeys keys = factory().create(blsPublicKey, seeds);
+
+      assertThat(keys.vrfTree().getRoot()).isEqualTo(vrfRoot);
+      assertThat(Bytes.wrap(Files.readAllBytes(vrfCacheFile()))).isEqualTo(saved);
+    }
+  }
+
+  private static final FileTime OLD_TIME = FileTime.fromMillis(1_000_000_000L);
+
+  private Path vrfCacheFile() {
+    return cacheDir.resolve(
+        blsPublicKey.toBytesCompressed().toUnprefixedHexString() + PqKeyFactory.VRF_CACHE_SUFFIX);
+  }
+
+  @Test
+  void loadsTheXmssKeyFromThePublishedCachesOnItsFirstStartAndLocallyAfter() throws Exception {
+    final PublishedKeyFile published = publishKeyAt(1);
+    final PublishedXmssCaches caches =
+        spy(new PublishedXmssCaches(published.file().toUri(), PUBLISHED_RANGES));
+    final Optional<PqKeyFactory.PublishedKey> publishedKey =
+        Optional.of(new PqKeyFactory.PublishedKey(1, published.publicKey()));
+
+    final PqValidatorKeys first =
+        factory(PUBLISHED_RANGES, Optional.of(caches)).create(blsPublicKey, seeds, publishedKey);
+
+    assertThat(first.xmssSigner().getPublicKey()).isEqualTo(published.publicKey());
+    verify(caches).load(eq(1L), any(), eq(published.publicKey()));
+    // Saved locally, as a built key is
+    assertThat(Bytes.wrap(Files.readAllBytes(cacheFile())))
+        .isEqualTo(Bytes.concatenate(published.publicKey().toBytes(), published.record()));
+
+    final PqValidatorKeys second =
+        factory(PUBLISHED_RANGES, Optional.of(caches)).create(blsPublicKey, seeds, publishedKey);
+
+    assertThat(second.xmssSigner().getPublicKey()).isEqualTo(published.publicKey());
+    verify(caches, times(1)).load(anyLong(), any(), any());
+  }
+
+  @Test
+  void buildsTheXmssKeyWhenThePublishedCacheIsNotOfIt() throws Exception {
+    // The key is at account 1, but the keystore names account 0
+    final PublishedKeyFile published = publishKeyAt(1);
+    final PublishedXmssCaches caches =
+        spy(new PublishedXmssCaches(published.file().toUri(), PUBLISHED_RANGES));
+
+    final PqValidatorKeys keys =
+        factory(PUBLISHED_RANGES, Optional.of(caches))
+            .create(
+                blsPublicKey,
+                seeds,
+                Optional.of(new PqKeyFactory.PublishedKey(0, published.publicKey())));
+
+    verify(caches).load(eq(0L), any(), any());
+    assertThat(keys.xmssSigner().getPublicKey())
+        .isEqualTo(published.publicKey())
+        .isEqualTo(PqDerivedKeys.xmssPublicKey(seeds.xmssSeed(), PUBLISHED_RANGES));
+    assertThat(cacheFile()).exists();
+  }
+
+  @Test
+  void ignoresThePublishedCachesForAKeyWithoutAnAccount() throws Exception {
+    final PublishedKeyFile published = publishKeyAt(0);
+    final PublishedXmssCaches caches =
+        spy(new PublishedXmssCaches(published.file().toUri(), PUBLISHED_RANGES));
+
+    final PqValidatorKeys keys =
+        factory(PUBLISHED_RANGES, Optional.of(caches)).create(blsPublicKey, seeds);
+
+    verify(caches, never()).load(anyLong(), any(), any());
+    assertThat(keys.xmssSigner().getPublicKey()).isEqualTo(published.publicKey());
+  }
+
+  // Two bottom trees of leaves, so the keys are quick to build
+  private static final PqKeyRanges PUBLISHED_RANGES =
+      new PqKeyRanges(PqKeyRange.of(0, 2047), PqKeyRange.of(0, 1023));
+
+  private record PublishedKeyFile(Path file, XmssPublicKey publicKey, Bytes record) {}
+
+  /** A published caches file with this validator's key at {@code account}, another's before it. */
+  private PublishedKeyFile publishKeyAt(final int account) throws Exception {
+    final List<Bytes> records = new ArrayList<>();
+    for (int i = 0; i < account; i++) {
+      try (XmssSigningKey other =
+          PqDerivedKeys.buildXmssKey(dataStructureUtil.randomBytes32(), PUBLISHED_RANGES)) {
+        records.add(other.cacheToBytes());
+      }
+    }
+    final XmssPublicKey publicKey;
+    final Bytes record;
+    try (XmssSigningKey key = PqDerivedKeys.buildXmssKey(seeds.xmssSeed(), PUBLISHED_RANGES)) {
+      publicKey = key.getPublicKey();
+      record = key.cacheToBytes();
+    }
+    records.add(record);
+    final Path file = publishedDir.resolve("keys.xmss");
+    Files.write(file, Bytes.concatenate(records).toArrayUnsafe());
+    return new PublishedKeyFile(file, publicKey, record);
+  }
+
+  private PqKeyFactory factory() {
+    return factory(PqKeyRanges.DEFAULT);
+  }
+
+  private PqKeyFactory factory(
+      final PqKeyRanges ranges, final Optional<PublishedXmssCaches> publishedCaches) {
+    return new PqKeyFactory(
+        spec,
+        slashingProtector,
+        new LocalXmssLeafCounters(
+            SyncDataAccessor.create(slashingProtectionDir), slashingProtectionDir),
+        cacheDir,
+        SYNC_RUNNER,
+        publishedCaches,
+        ranges);
+  }
+
+  private PqKeyFactory factory(final PqKeyRanges ranges) {
+    return new PqKeyFactory(
+        spec,
+        slashingProtector,
+        new LocalXmssLeafCounters(
+            SyncDataAccessor.create(slashingProtectionDir), slashingProtectionDir),
+        cacheDir,
+        SYNC_RUNNER,
+        ranges);
+  }
+
+  private Path cacheFile() {
+    return cacheDir.resolve(
+        blsPublicKey.toBytesCompressed().toUnprefixedHexString() + PqKeyFactory.XMSS_CACHE_SUFFIX);
+  }
+}

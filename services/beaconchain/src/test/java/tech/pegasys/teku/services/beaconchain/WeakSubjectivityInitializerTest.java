@@ -217,6 +217,36 @@ public class WeakSubjectivityInitializerTest {
   }
 
   @Test
+  public void validateInitialAnchor_shouldAcceptACheckpointStateOnPq() {
+    final Spec pqSpec = TestSpecFactory.createMinimalPq();
+    final ChainBuilder chainBuilder = ChainBuilder.create(pqSpec);
+    final SignedBlockAndState genesis = chainBuilder.generateGenesis();
+    final SignedBlockAndState checkpoint =
+        chainBuilder.generateBlockAtSlot(pqSpec.computeStartSlotAtEpoch(UInt64.ONE));
+    final UInt64 currentSlot = pqSpec.computeStartSlotAtEpoch(UInt64.valueOf(4));
+    // Checks the anchor against PQ's weak subjectivity period, on the core's stake
+    final Optional<WeakSubjectivityCalculator> wsCalculator =
+        Optional.of(WeakSubjectivityCalculator.create(pqSpec));
+
+    assertThatCode(
+            () ->
+                initializer.validateInitialAnchor(
+                    AnchorPoint.fromInitialBlockAndState(pqSpec, checkpoint),
+                    currentSlot,
+                    pqSpec,
+                    wsCalculator))
+        .doesNotThrowAnyException();
+    assertThatCode(
+            () ->
+                initializer.validateInitialAnchor(
+                    AnchorPoint.fromGenesisState(pqSpec, genesis.getState()),
+                    currentSlot,
+                    pqSpec,
+                    wsCalculator))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
   public void validateGloasGenesisAnchor_shouldAcceptEmptyGenesis() {
     final AnchorPoint anchor =
         gloasAnchor(TestSpecFactory.createMinimalGloas(), UInt64.ZERO, false);

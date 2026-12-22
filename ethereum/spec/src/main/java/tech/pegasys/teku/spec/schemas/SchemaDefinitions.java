@@ -20,6 +20,7 @@ import java.lang.annotation.Target;
 import java.util.Optional;
 import tech.pegasys.teku.infrastructure.ssz.collections.SszBitvector;
 import tech.pegasys.teku.infrastructure.ssz.schema.SszListSchema;
+import tech.pegasys.teku.infrastructure.ssz.schema.SszSchema;
 import tech.pegasys.teku.infrastructure.ssz.schema.collections.SszBitvectorSchema;
 import tech.pegasys.teku.spec.datastructures.blocks.BeaconBlockSchema;
 import tech.pegasys.teku.spec.datastructures.blocks.BlockContainer;
@@ -38,6 +39,7 @@ import tech.pegasys.teku.spec.datastructures.operations.AttestationSchema;
 import tech.pegasys.teku.spec.datastructures.operations.AttesterSlashingSchema;
 import tech.pegasys.teku.spec.datastructures.operations.Deposit;
 import tech.pegasys.teku.spec.datastructures.operations.IndexedAttestationSchema;
+import tech.pegasys.teku.spec.datastructures.operations.ProposerSlashing;
 import tech.pegasys.teku.spec.datastructures.operations.SignedAggregateAndProof.SignedAggregateAndProofSchema;
 import tech.pegasys.teku.spec.datastructures.state.HistoricalBatch.HistoricalBatchSchema;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconStateSchema;
@@ -89,6 +91,11 @@ public interface SchemaDefinitions {
 
   AttesterSlashingSchema getAttesterSlashingSchema();
 
+  /** BLS-signed headers before PQ, XMSS-signed from PQ: the block body decides. */
+  default SszSchema<ProposerSlashing> getProposerSlashingSchema() {
+    return getBeaconBlockBodySchema().getProposerSlashingsSchema().getElementSchema();
+  }
+
   BeaconBlocksByRootRequestMessage.BeaconBlocksByRootRequestMessageSchema
       getBeaconBlocksByRootRequestMessageSchema();
 
@@ -135,6 +142,11 @@ public interface SchemaDefinitions {
 
   @NonSchema
   default Optional<SchemaDefinitionsHeze> toVersionHeze() {
+    return Optional.empty();
+  }
+
+  @NonSchema
+  default Optional<SchemaDefinitionsPq> toVersionPq() {
     return Optional.empty();
   }
 

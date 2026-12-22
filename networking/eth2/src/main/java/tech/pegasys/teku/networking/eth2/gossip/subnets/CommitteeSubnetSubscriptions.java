@@ -16,6 +16,10 @@ package tech.pegasys.teku.networking.eth2.gossip.subnets;
 import com.google.common.annotations.VisibleForTesting;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import tech.pegasys.teku.networking.eth2.gossip.encoding.GossipEncoding;
 import tech.pegasys.teku.networking.eth2.gossip.topics.topichandlers.Eth2TopicHandler;
@@ -46,17 +50,42 @@ abstract class CommitteeSubnetSubscriptions {
     final RequestedSubscription subscription =
         subnetIdToSubscription.computeIfAbsent(subnetId, this::createChannelForSubnetId);
     // Don't subscribe if we've been told to unsubscribe from everything
-    if (subscribed) {
-      subscription.subscribe();
+    if (subscribed && subscription.subscribe()) {
+      onSubnetJoined(subnetId);
     }
   }
 
   public synchronized void unsubscribeFromSubnetId(final int subnetId) {
     final RequestedSubscription subscription = subnetIdToSubscription.remove(subnetId);
-    if (subscription != null) {
-      subscription.unsubscribe();
+    if (subscription != null && subscription.unsubscribe()) {
+      onSubnetLeft(subnetId);
     }
   }
+
+  /** The subnets whose topics are joined, sorted: none while unsubscribed from everything. */
+  protected synchronized List<Integer> effectiveSubnets() {
+    final List<Integer> subnets = new ArrayList<>();
+    subnetIdToSubscription.forEach(
+        (subnetId, subscription) -> {
+          if (subscription.getChannel().isPresent()) {
+            subnets.add(subnetId);
+          }
+        });
+    Collections.sort(subnets);
+    return subnets;
+  }
+
+  /**
+   * The subnet's topic was joined, alone or as {@link #subscribe()} joins every requested subnet;
+   * called holding this object's lock.
+   */
+  protected void onSubnetJoined(final int subnetId) {}
+
+  /**
+   * The subnet's topic was left, alone or as {@link #unsubscribe()} leaves every subnet; called
+   * holding this object's lock.
+   */
+  protected void onSubnetLeft(final int subnetId) {}
 
   private RequestedSubscription createChannelForSubnetId(final int subnetId) {
     final Eth2TopicHandler<?> topicHandler = createTopicHandler(subnetId);
@@ -70,7 +99,11 @@ abstract class CommitteeSubnetSubscriptions {
       return;
     }
     subscribed = true;
-    subnetIdToSubscription.values().forEach(RequestedSubscription::subscribe);
+    for (final int subnetId : requestedSubnets()) {
+      if (subnetIdToSubscription.get(subnetId).subscribe()) {
+        onSubnetJoined(subnetId);
+      }
+    }
   }
 
   public synchronized void unsubscribe() {
@@ -78,7 +111,17 @@ abstract class CommitteeSubnetSubscriptions {
       return;
     }
     subscribed = false;
-    subnetIdToSubscription.values().forEach(RequestedSubscription::unsubscribe);
+    for (final int subnetId : requestedSubnets()) {
+      if (subnetIdToSubscription.get(subnetId).unsubscribe()) {
+        onSubnetLeft(subnetId);
+      }
+    }
+  }
+
+  private int[] requestedSubnets() {
+    final int[] subnetIds = subnetIdToSubscription.keySet().toIntArray();
+    Arrays.sort(subnetIds);
+    return subnetIds;
   }
 
   @VisibleForTesting
@@ -94,16 +137,23 @@ abstract class CommitteeSubnetSubscriptions {
       this.topicHandler = topicHandler;
     }
 
-    public void subscribe() {
+    /** Joins the topic, returning whether it wasn't joined already. */
+    public boolean subscribe() {
       if (channel.isPresent()) {
-        return;
+        return false;
       }
       channel = Optional.of(gossipNetwork.subscribe(topicHandler.getTopic(), topicHandler));
+      return true;
     }
 
-    public void unsubscribe() {
-      channel.ifPresent(TopicChannel::close);
+    /** Leaves the topic, returning whether it was joined. */
+    public boolean unsubscribe() {
+      if (channel.isEmpty()) {
+        return false;
+      }
+      channel.get().close();
       channel = Optional.empty();
+      return true;
     }
 
     public Optional<TopicChannel> getChannel() {

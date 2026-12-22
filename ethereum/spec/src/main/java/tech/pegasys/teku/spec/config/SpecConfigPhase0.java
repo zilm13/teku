@@ -26,6 +26,7 @@ import tech.pegasys.teku.spec.SpecMilestone;
 import tech.pegasys.teku.spec.constants.WithdrawalPrefixes;
 import tech.pegasys.teku.spec.logic.common.helpers.MathHelpers;
 import tech.pegasys.teku.spec.logic.common.statetransition.blockvalidator.BatchSignatureVerifier;
+import tech.pegasys.teku.xmss.XmssSignatureVerifier;
 
 public class SpecConfigPhase0 implements SpecConfig {
   private final Map<String, Object> rawConfig;
@@ -129,6 +130,7 @@ public class SpecConfigPhase0 implements SpecConfig {
 
   private final BLSSignatureVerifier blsSignatureVerifier;
   private final Supplier<BatchSignatureVerifier> batchSignatureVerifierSupplier;
+  private final XmssSignatureVerifier xmssSignatureVerifier;
 
   // altair fork
   private final Bytes4 altairForkVersion;
@@ -161,6 +163,10 @@ public class SpecConfigPhase0 implements SpecConfig {
   // heze fork
   private final Bytes4 hezeForkVersion;
   private final UInt64 hezeForkEpoch;
+
+  // pq fork
+  private final Bytes4 pqForkVersion;
+  private final UInt64 pqForkEpoch;
 
   // ephemery
   private final Optional<UInt64> ephemeryResetPeriod;
@@ -237,6 +243,7 @@ public class SpecConfigPhase0 implements SpecConfig {
       final int proposerReorgCutoffBps,
       final BLSSignatureVerifier blsSignatureVerifier,
       final Supplier<BatchSignatureVerifier> batchSignatureVerifierSupplier,
+      final XmssSignatureVerifier xmssSignatureVerifier,
       final Bytes4 altairForkVersion,
       final UInt64 altairForkEpoch,
       final Bytes4 bellatrixForkVersion,
@@ -253,6 +260,8 @@ public class SpecConfigPhase0 implements SpecConfig {
       final UInt64 gloasForkEpoch,
       final Bytes4 hezeForkVersion,
       final UInt64 hezeForkEpoch,
+      final Bytes4 pqForkVersion,
+      final UInt64 pqForkEpoch,
       final Optional<UInt64> ephemeryResetPeriod) {
     this.rawConfig = rawConfig;
     this.eth1FollowDistance = eth1FollowDistance;
@@ -340,9 +349,12 @@ public class SpecConfigPhase0 implements SpecConfig {
     this.gloasForkEpoch = gloasForkEpoch;
     this.hezeForkVersion = hezeForkVersion;
     this.hezeForkEpoch = hezeForkEpoch;
+    this.pqForkVersion = pqForkVersion;
+    this.pqForkEpoch = pqForkEpoch;
     this.ephemeryResetPeriod = ephemeryResetPeriod;
     this.blsSignatureVerifier = blsSignatureVerifier;
     this.batchSignatureVerifierSupplier = batchSignatureVerifierSupplier;
+    this.xmssSignatureVerifier = xmssSignatureVerifier;
   }
 
   @Override
@@ -548,6 +560,16 @@ public class SpecConfigPhase0 implements SpecConfig {
   @Override
   public UInt64 getHezeForkEpoch() {
     return hezeForkEpoch;
+  }
+
+  @Override
+  public Bytes4 getPqForkVersion() {
+    return pqForkVersion;
+  }
+
+  @Override
+  public UInt64 getPqForkEpoch() {
+    return pqForkEpoch;
   }
 
   @Override
@@ -816,6 +838,11 @@ public class SpecConfigPhase0 implements SpecConfig {
   }
 
   @Override
+  public XmssSignatureVerifier getXmssSignatureVerifier() {
+    return xmssSignatureVerifier;
+  }
+
+  @Override
   public boolean equals(final Object o) {
     if (this == o) {
       return true;
@@ -892,6 +919,8 @@ public class SpecConfigPhase0 implements SpecConfig {
         && Objects.equals(gloasForkEpoch, that.gloasForkEpoch)
         && Objects.equals(hezeForkVersion, that.hezeForkVersion)
         && Objects.equals(hezeForkEpoch, that.hezeForkEpoch)
+        && Objects.equals(pqForkVersion, that.pqForkVersion)
+        && Objects.equals(pqForkEpoch, that.pqForkEpoch)
         && Objects.equals(genesisDelay, that.genesisDelay)
         && Objects.equals(minEpochsToInactivityPenalty, that.minEpochsToInactivityPenalty)
         && Objects.equals(shardCommitteePeriod, that.shardCommitteePeriod)
@@ -981,6 +1010,8 @@ public class SpecConfigPhase0 implements SpecConfig {
         gloasForkEpoch,
         hezeForkVersion,
         hezeForkEpoch,
+        pqForkVersion,
+        pqForkEpoch,
         attestationSubnetPrefixBits,
         ephemeryResetPeriod);
   }

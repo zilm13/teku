@@ -23,6 +23,7 @@ import static tech.pegasys.teku.spec.schemas.registry.SchemaTypes.EXECUTION_PAYL
 import static tech.pegasys.teku.spec.schemas.registry.SchemaTypes.PTC_WINDOW_SCHEMA;
 
 import com.google.common.annotations.VisibleForTesting;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -53,6 +54,7 @@ import tech.pegasys.teku.spec.datastructures.state.versions.electra.PendingConso
 import tech.pegasys.teku.spec.datastructures.state.versions.electra.PendingDeposit;
 import tech.pegasys.teku.spec.datastructures.state.versions.electra.PendingPartialWithdrawal;
 import tech.pegasys.teku.spec.datastructures.state.versions.gloas.Builder;
+import tech.pegasys.teku.spec.datastructures.state.versions.gloas.BuilderGloas;
 import tech.pegasys.teku.spec.datastructures.state.versions.gloas.BuilderPendingPayment;
 import tech.pegasys.teku.spec.datastructures.state.versions.gloas.BuilderPendingWithdrawal;
 import tech.pegasys.teku.spec.datastructures.state.versions.gloas.PayloadTimelinessCommitteeWindowSchema;
@@ -94,6 +96,22 @@ public class BeaconStateSchemaGloas
         "BeaconStateGloas", ACTIVE_FIELDS, getUniqueFields(specConfig, schemaRegistry), specConfig);
   }
 
+  /** For a later milestone whose state keeps Gloas's fields under other slots or types. */
+  protected BeaconStateSchemaGloas(
+      final String name, final boolean[] activeFields, final List<SszField> allFields) {
+    super(name, activeFields, allFields);
+  }
+
+  /** Gloas's fields in slot order: the common fields, then those added up to Gloas. */
+  protected static List<SszField> getAllFields(
+      final SpecConfig specConfig, final SchemaRegistry schemaRegistry) {
+    return Stream.concat(
+            BeaconStateFields.getCommonFields(specConfig).stream(),
+            getUniqueFields(specConfig, schemaRegistry).stream())
+        .sorted(Comparator.comparingInt(SszField::getIndex))
+        .toList();
+  }
+
   private static SszField toProgressiveListFieldIfListed(final SszField field) {
     if (!PROGRESSIVE_INLINE_LIST_FIELD_NAMES.contains(field.getName())) {
       return field;
@@ -112,7 +130,7 @@ public class BeaconStateSchemaGloas
                 BeaconStateFields.BUILDERS,
                 () ->
                     SszListSchema.create(
-                        Builder.SSZ_SCHEMA,
+                        BuilderGloas.SSZ_SCHEMA,
                         SpecConfigGloas.required(specConfig).getBuilderRegistryLimit())),
             new SszField(
                 NEXT_WITHDRAWAL_BUILDER_INDEX_FIELD_INDEX,
@@ -260,9 +278,12 @@ public class BeaconStateSchemaGloas
   }
 
   public BeaconStateGloas createEmptyWithTransitionCachesFrom(final BeaconState sourceState) {
+    // The validator caches are shared across state copies, which assumes the states agree on the
+    // validator at each index. Builder onboarding can break that between states upgraded from
+    // different pre-fork states, so each upgraded state gets its own validator caches.
     return new BeaconStateGloasImpl(
         this,
-        BeaconStateCache.getTransitionCaches(sourceState).copy(),
+        BeaconStateCache.getTransitionCaches(sourceState).copyWithNewValidatorCaches(),
         SlotCaches.createNewEmpty());
   }
 
@@ -271,7 +292,7 @@ public class BeaconStateSchemaGloas
   }
 
   @Override
-  public BeaconStateGloasImpl createFromBackingNode(final TreeNode node) {
+  public BeaconStateGloas createFromBackingNode(final TreeNode node) {
     return new BeaconStateGloasImpl(this, node);
   }
 }

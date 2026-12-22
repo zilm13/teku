@@ -50,6 +50,7 @@ import tech.pegasys.teku.spec.datastructures.operations.DepositMessage;
 import tech.pegasys.teku.spec.datastructures.state.ForkData;
 import tech.pegasys.teku.spec.datastructures.state.SigningData;
 import tech.pegasys.teku.spec.datastructures.state.Validator;
+import tech.pegasys.teku.spec.datastructures.state.ValidatorPhase0;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconStateCache;
 import tech.pegasys.teku.spec.logic.versions.altair.helpers.MiscHelpersAltair;
@@ -58,6 +59,7 @@ import tech.pegasys.teku.spec.logic.versions.deneb.types.VersionedHash;
 import tech.pegasys.teku.spec.logic.versions.electra.helpers.MiscHelpersElectra;
 import tech.pegasys.teku.spec.logic.versions.fulu.helpers.MiscHelpersFulu;
 import tech.pegasys.teku.spec.logic.versions.gloas.helpers.MiscHelpersGloas;
+import tech.pegasys.teku.spec.logic.versions.pq.helpers.MiscHelpersPq;
 
 public class MiscHelpers {
 
@@ -74,7 +76,9 @@ public class MiscHelpers {
 
   // compute_fork_version
   public Bytes4 computeForkVersion(final UInt64 epoch) {
-    if (epoch.isGreaterThanOrEqualTo(specConfig.getHezeForkEpoch())) {
+    if (epoch.isGreaterThanOrEqualTo(specConfig.getPqForkEpoch())) {
+      return specConfig.getPqForkVersion();
+    } else if (epoch.isGreaterThanOrEqualTo(specConfig.getHezeForkEpoch())) {
       return specConfig.getHezeForkVersion();
     } else if (epoch.isGreaterThanOrEqualTo(specConfig.getGloasForkEpoch())) {
       return specConfig.getGloasForkVersion();
@@ -282,21 +286,33 @@ public class MiscHelpers {
         .subList(fromIndex, toIndex);
   }
 
+  /** SUBNETS_PER_NODE: the number of attestation subnets a node subscribes to. */
+  public int getSubnetsPerNode() {
+    return specConfig.getNetworkingConfig().getSubnetsPerNode();
+  }
+
+  /** ATTESTATION_SUBNET_COUNT: the number of attestation subnets. */
+  protected int getAttestationSubnetCount() {
+    return specConfig.getNetworkingConfig().getAttestationSubnetCount();
+  }
+
+  /** compute_attestation_subnet_prefix_bits */
+  protected int getAttestationSubnetPrefixBits() {
+    return specConfig.getNetworkingConfig().getAttestationSubnetPrefixBits();
+  }
+
   public List<UInt64> computeSubscribedSubnets(final UInt256 nodeId, final UInt64 epoch) {
-    return IntStream.range(0, specConfig.getNetworkingConfig().getSubnetsPerNode())
+    return IntStream.range(0, getSubnetsPerNode())
         .mapToObj(index -> computeSubscribedSubnet(nodeId, epoch, index))
         .toList();
   }
 
   protected UInt64 computeSubscribedSubnet(
       final UInt256 nodeId, final UInt64 epoch, final int index) {
+    final int prefixBits = getAttestationSubnetPrefixBits();
 
     final int nodeIdPrefix =
-        nodeId
-            .shiftRight(
-                NetworkConstants.NODE_ID_BITS
-                    - specConfig.getNetworkingConfig().getAttestationSubnetPrefixBits())
-            .intValue();
+        nodeId.shiftRight(NetworkConstants.NODE_ID_BITS - prefixBits).intValue();
 
     final UInt64 nodeOffset =
         UInt64.valueOf(
@@ -309,14 +325,9 @@ public class MiscHelpers {
                     .plus(nodeOffset)
                     .dividedBy(specConfig.getNetworkingConfig().getEpochsPerSubnetSubscription())));
 
-    final int permutedPrefix =
-        computeShuffledIndex(
-            nodeIdPrefix,
-            1 << specConfig.getNetworkingConfig().getAttestationSubnetPrefixBits(),
-            permutationSeed);
+    final int permutedPrefix = computeShuffledIndex(nodeIdPrefix, 1 << prefixBits, permutationSeed);
 
-    return UInt64.valueOf(
-        (permutedPrefix + index) % specConfig.getNetworkingConfig().getAttestationSubnetCount());
+    return UInt64.valueOf((permutedPrefix + index) % getAttestationSubnetCount());
   }
 
   public UInt64 calculateNodeSubnetUnsubscriptionSlot(
@@ -459,7 +470,7 @@ public class MiscHelpers {
         amount
             .minus(amount.mod(specConfig.getEffectiveBalanceIncrement()))
             .min(specConfig.getMaxEffectiveBalance());
-    return new Validator(
+    return new ValidatorPhase0(
         pubkey,
         withdrawalCredentials,
         effectiveBalance,
@@ -564,6 +575,10 @@ public class MiscHelpers {
   }
 
   public Optional<MiscHelpersGloas> toVersionGloas() {
+    return Optional.empty();
+  }
+
+  public Optional<MiscHelpersPq> toVersionPq() {
     return Optional.empty();
   }
 }
